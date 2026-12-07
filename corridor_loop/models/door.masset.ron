@@ -1,0 +1,16 @@
+RawAsset(
+	name: "Door",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "DoorMaterial",
+			base_color: (0.65, 0.60, 0.55, 1.0),
+			roughness: 1.0,
+			metallic: 0.0,
+			base_color_texture: Some("textures/wood_table_worn/diff.jpg"),
+			normal_texture: Some("textures/wood_table_worn/nor_gl.jpg"),
+			metallic_roughness_texture: Some("textures/wood_table_worn/arm.jpg"),
+			occlusion_texture: Some("textures/wood_table_worn/arm.jpg"),
+		),
+	],
+)

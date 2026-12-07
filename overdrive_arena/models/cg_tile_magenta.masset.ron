@@ -1,0 +1,15 @@
+RawAsset(
+	name: "CyberTileMagenta",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "CyberMagentaMat",
+			base_color: (1.0, 1.0, 1.0, 1.0),
+			base_color_texture: Some("textures/cg_magenta_albedo.png"),
+			emissive: (2.2, 2.2, 2.2),
+			emissive_texture: Some("textures/cg_magenta_emissive.png"),
+			roughness: 0.35,
+			metallic: 0.45,
+		),
+	],
+)

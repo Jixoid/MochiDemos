@@ -1,0 +1,5 @@
+RawAsset(
+	name: "EnemyHeavy",
+	source: File("models/glb/enemy_heavy.glb"),
+	scale: 3.1,
+)

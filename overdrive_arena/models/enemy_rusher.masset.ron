@@ -1,0 +1,5 @@
+RawAsset(
+	name: "EnemyRusher",
+	source: File("models/glb/enemy_rusher.glb"),
+	scale: 2.5,
+)

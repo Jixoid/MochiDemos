@@ -1,0 +1,13 @@
+RawAsset(
+	name: "SmgRound",
+	source: Primitive(Sphere(radius: 0.06, segments: 10, rings: 6)),
+	materials: [
+		RawMaterial(
+			name: "SmgRoundMat",
+			base_color: (1.0, 0.92, 0.45, 1.0),
+			roughness: 0.1,
+			metallic: 0.4,
+			emissive: (4.0, 2.8, 0.4),
+		),
+	],
+)

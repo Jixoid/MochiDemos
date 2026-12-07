@@ -1,0 +1,4 @@
+RawAsset(
+	name: "MarbleBust",
+	source: File("models/polyhaven/marble_bust_01/marble_bust_01_2k.gltf"),
+)

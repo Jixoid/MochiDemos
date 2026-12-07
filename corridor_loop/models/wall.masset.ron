@@ -1,0 +1,16 @@
+RawAsset(
+	name: "Wall",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "WallMaterial",
+			base_color: (0.85, 0.85, 0.85, 1.0),
+			roughness: 1.0,
+			metallic: 0.0,
+			base_color_texture: Some("textures/decrepit_wallpaper/diff.jpg"),
+			normal_texture: Some("textures/decrepit_wallpaper/nor_gl.jpg"),
+			metallic_roughness_texture: Some("textures/decrepit_wallpaper/arm.jpg"),
+			occlusion_texture: Some("textures/decrepit_wallpaper/arm.jpg"),
+		),
+	],
+)

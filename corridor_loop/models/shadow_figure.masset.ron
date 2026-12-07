@@ -1,0 +1,12 @@
+RawAsset(
+	name: "ShadowFigure",
+	source: Primitive(Cylinder(radius: 0.24, height: 1.75, segments: 16)),
+	materials: [
+		RawMaterial(
+			name: "ShadowFigureMaterial",
+			base_color: (0.02, 0.02, 0.025, 1.0),
+			roughness: 0.98,
+			metallic: 0.0,
+		),
+	],
+)

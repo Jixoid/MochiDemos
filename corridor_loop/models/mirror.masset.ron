@@ -1,0 +1,4 @@
+RawAsset(
+	name: "OrnateMirror",
+	source: File("models/polyhaven/ornate_mirror_01/ornate_mirror_01_2k.gltf"),
+)

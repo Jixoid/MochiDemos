@@ -1,0 +1,4 @@
+RawAsset(
+	name: "VintageRadio",
+	source: File("models/polyhaven/vintage_radio_transceiver/vintage_radio_transceiver_2k.gltf"),
+)

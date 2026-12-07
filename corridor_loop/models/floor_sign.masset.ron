@@ -1,0 +1,12 @@
+RawAsset(
+	name: "FloorSign",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "FloorSignMaterial",
+			base_color: (0.78, 0.76, 0.70, 1.0),
+			roughness: 0.4,
+			metallic: 0.15,
+		),
+	],
+)

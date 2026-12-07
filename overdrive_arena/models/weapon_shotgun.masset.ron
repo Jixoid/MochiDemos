@@ -1,0 +1,5 @@
+RawAsset(
+	name: "WeaponShotgun",
+	source: File("models/glb/shotgun.glb"),
+	scale: 35.0,
+)

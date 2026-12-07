@@ -1,0 +1,16 @@
+RawAsset(
+	name: "Ceiling",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "CeilingMaterial",
+			base_color: (0.75, 0.75, 0.75, 1.0),
+			roughness: 1.0,
+			metallic: 0.0,
+			base_color_texture: Some("textures/ceiling_interior/diff.jpg"),
+			normal_texture: Some("textures/ceiling_interior/nor_gl.jpg"),
+			metallic_roughness_texture: Some("textures/ceiling_interior/arm.jpg"),
+			occlusion_texture: Some("textures/ceiling_interior/arm.jpg"),
+		),
+	],
+)

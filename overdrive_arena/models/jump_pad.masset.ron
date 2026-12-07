@@ -1,0 +1,15 @@
+RawAsset(
+	name: "JumpPad",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "JumpPadMat",
+			base_color: (1.0, 1.0, 1.0, 1.0),
+			base_color_texture: Some("textures/cg_jumppad_albedo.png"),
+			emissive: (2.8, 2.8, 2.8),
+			emissive_texture: Some("textures/cg_jumppad_emissive.png"),
+			roughness: 0.2,
+			metallic: 0.35,
+		),
+	],
+)

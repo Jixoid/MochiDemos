@@ -1,0 +1,13 @@
+RawAsset(
+	name: "FloorPip",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "FloorPipMaterial",
+			base_color: (0.95, 0.72, 0.25, 1.0),
+			roughness: 0.25,
+			metallic: 0.0,
+			emissive: (2.2, 1.4, 0.35),
+		),
+	],
+)

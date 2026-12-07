@@ -1,0 +1,4 @@
+RawAsset(
+	name: "CagedHangingLight",
+	source: File("models/polyhaven/caged_hanging_light/caged_hanging_light_2k.gltf"),
+)

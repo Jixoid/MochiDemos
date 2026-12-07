@@ -1,0 +1,4 @@
+RawAsset(
+	name: "Nightstand",
+	source: File("models/polyhaven/painted_wooden_nightstand/painted_wooden_nightstand_2k.gltf"),
+)

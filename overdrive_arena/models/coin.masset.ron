@@ -1,0 +1,13 @@
+RawAsset(
+	name: "MarksmanCoin",
+	source: Primitive(Sphere(radius: 0.18, segments: 16, rings: 10)),
+	materials: [
+		RawMaterial(
+			name: "CoinMat",
+			base_color: (1.0, 0.84, 0.15, 1.0),
+			roughness: 0.15,
+			metallic: 0.95,
+			emissive: (2.2, 1.6, 0.15),
+		),
+	],
+)

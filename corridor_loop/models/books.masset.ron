@@ -1,0 +1,4 @@
+RawAsset(
+	name: "Books",
+	source: File("models/polyhaven/book_encyclopedia_set_01/book_encyclopedia_set_01_2k.gltf"),
+)

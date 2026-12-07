@@ -1,0 +1,65 @@
+use mochi::*;
+
+
+// Enemy Archetype 1: Rusher (fast melee chaser)
+
+var g_player: u64 = 0;
+
+![C, export]
+pub fun on_start(entity: u64) {
+	let me = Entity::from_id(entity);
+	me.set_tag("enemy");
+	me.set_f32("hp", 40.0);
+	me.set_f32("max_hp", 40.0);
+	if g_player == 0 {
+		g_player = Entity::find("MainCamera").id;
+	}
+}
+
+![C, export]
+pub fun on_fixed_update(entity: u64, dt: f32) {
+	if g_player == 0 { ret; }
+	let me = Entity::from_id(entity);
+	let player = Entity::from_id(g_player);
+	let pos = me.pos();
+
+	// Stay asleep if this is a hidden underground template (y < -40)
+	if pos.y < -40.0 { ret; }
+
+	// Respawn if killed in Movement Gym (skip if Cyber Grind no_respawn == 1)
+	if pos.y < -15.0 {
+		if me.get_f32("no_respawn", 0.0) > 0.5 { ret; }
+		let t = mochi_get_time();
+		let phase = t - (t as i32 as f32);
+		if phase < dt * 2.0 && ((t as i32) % 4) == 0 {
+			let lane = ((entity % 3) as f32 - 1.0) * 7.0;
+			me.set_body_pos(Vec3{ x: lane, y: 1.5, z: -12.0 });
+			me.set_vel(Vec3::zero());
+			me.set_f32("hp", me.get_f32("max_hp", 40.0));
+		}
+		ret;
+	}
+
+	let ppos = player.pos();
+	me.look_at_xz(ppos);
+	let diff = ppos - pos;
+	let dist = (diff.x * diff.x + diff.z * diff.z).sqrt();
+	var vel = me.vel();
+
+	if dist > 1.4 && dist < 45.0 {
+		me.play_anim("Run", true, 1.35);
+		let nx = diff.x / dist;
+		let nz = diff.z / dist;
+		vel.x = vel.x * 0.8 + nx * 7.5 * 0.2;
+		vel.z = vel.z * 0.8 + nz * 7.5 * 0.2;
+
+		if dist < 5.5 && pos.y < 1.35 && vel.y.abs() < 1.0 {
+			vel.y = 7.2;
+			vel.x = nx * 11.5;
+			vel.z = nz * 11.5;
+		}
+		me.set_vel(vel);
+	} else {
+		me.play_anim("Idle", true, 1.0);
+	}
+}

@@ -1,0 +1,14 @@
+RawAsset(
+	name: "CyberHeavy",
+	source: Primitive(Sphere(radius: 0.98, segments: 18, rings: 12)),
+	materials: [
+		RawMaterial(
+			name: "CyberHeavyMat",
+			base_color: (1.0, 0.65, 0.15, 1.0),
+			base_color_texture: Some("textures/accent_orange.png"),
+			roughness: 0.25,
+			metallic: 0.75,
+			emissive: (1.6, 0.55, 0.08),
+		),
+	],
+)

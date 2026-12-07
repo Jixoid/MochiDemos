@@ -1,0 +1,626 @@
+(
+    name: "G2MovementGym",
+    settings: (
+        gravity: (0.0, -24.0, 0.0),
+        ambient_color: (0.04, 0.04, 0.06, 1.0),
+    ),
+    entities: [
+        (
+            name: "MainCamera",
+            transform: (
+                translation: (0.0, 2.2, 18.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Camera(
+                    fov_deg: 90.0,
+                    near: 0.08,
+                    far: 1000.0,
+                    is_active: true,
+                    clear_color: (0.05, 0.03, 0.05, 1.0),
+                ),
+                PointLight(
+                    color: (1.0, 0.75, 0.35),
+                    intensity: 0.0,
+                    radius: 14.0,
+                ),
+                RigidBody(
+                    body_type: Kinematic,
+                    mass: 1.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.0,
+                    gravity_scale: 0.0,
+                    use_ccd: false,
+                ),
+                Collider(
+                    shape: Capsule(
+                        radius: 0.4,
+                        height: 1.0,
+                    ),
+                    friction: 0.0,
+                    restitution: 0.0,
+                    is_trigger: false,
+                ),
+                Script(
+                    path: "scripts/player.qw",
+                    is_active: true,
+                ),
+            ],
+            children: [
+                (
+                    name: "WeaponRevolver",
+                    transform: (
+                        translation: (0.34, -0.28, -0.62),
+                        rotation: (-0.5, 0.5, 0.5, 0.5),
+                        scale: (1.0, 1.0, 1.0),
+                    ),
+                    components: [],
+                    children: [
+                        (
+                            name: "WeaponRevolverMesh",
+                            transform: (
+                                translation: (0.0, 0.0, 0.0),
+                                rotation: (0.0, 0.0, 0.0, 1.0),
+                                scale: (1.0, 1.0, 1.0),
+                            ),
+                            components: [
+                                Mesh(
+                                    asset: "models/weapon_revolver.masset.ron",
+                                    is_visible: true,
+                                    cast_shadows: false,
+                                ),
+                            ],
+                            children: [],
+                        ),
+                    ],
+                ),
+                (
+                    name: "WeaponShotgun",
+                    transform: (
+                        translation: (0.36, -0.30, -0.68),
+                        rotation: (-0.5, 0.5, 0.5, 0.5),
+                        scale: (0.0, 0.0, 0.0),
+                    ),
+                    components: [],
+                    children: [
+                        (
+                            name: "WeaponShotgunMesh",
+                            transform: (
+                                translation: (0.0, 0.0, 0.0),
+                                rotation: (0.0, 0.0, 0.0, 1.0),
+                                scale: (1.0, 1.0, 1.0),
+                            ),
+                            components: [
+                                Mesh(
+                                    asset: "models/weapon_shotgun.masset.ron",
+                                    is_visible: true,
+                                    cast_shadows: false,
+                                ),
+                            ],
+                            children: [],
+                        ),
+                    ],
+                ),
+                (
+                    name: "WeaponSMG",
+                    transform: (
+                        translation: (0.34, -0.29, -0.66),
+                        rotation: (-0.5, 0.5, 0.5, 0.5),
+                        scale: (0.0, 0.0, 0.0),
+                    ),
+                    components: [],
+                    children: [
+                        (
+                            name: "WeaponSMGMesh",
+                            transform: (
+                                translation: (0.0, 0.0, 0.0),
+                                rotation: (0.0, 0.0, 0.0, 1.0),
+                                scale: (1.0, 1.0, 1.0),
+                            ),
+                            components: [
+                                Mesh(
+                                    asset: "models/weapon_smg.masset.ron",
+                                    is_visible: true,
+                                    cast_shadows: false,
+                                ),
+                            ],
+                            children: [],
+                        ),
+                    ],
+                ),
+                (
+                    name: "WeaponArm",
+                    transform: (
+                        translation: (-0.34, -0.34, -0.35),
+                        rotation: (0.0, 0.0, 0.0, 1.0),
+                        scale: (1.0, 1.0, 1.0),
+                    ),
+                    components: [
+                        Mesh(
+                            asset: "models/weapon_arm.masset.ron",
+                            is_visible: false,
+                            cast_shadows: false,
+                        ),
+                    ],
+                    children: [],
+                ),
+            ],
+        ),
+
+        // Lighting
+        (
+            name: "SunLight",
+            transform: (
+                translation: (0.0, 30.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                DirectionalLight(
+                    color: (1.0, 0.88, 0.82),
+                    intensity: 1.4,
+                    direction: (0.35, -1.0, 0.3),
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "ArenaLightRed",
+            transform: (
+                translation: (-14.0, 9.0, -8.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                PointLight(
+                    color: (1.0, 0.25, 0.18),
+                    intensity: 18.0,
+                    radius: 36.0,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "ArenaLightCyan",
+            transform: (
+                translation: (14.0, 9.0, 6.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                PointLight(
+                    color: (0.2, 0.78, 1.0),
+                    intensity: 16.0,
+                    radius: 36.0,
+                ),
+            ],
+            children: [],
+        ),
+
+        // Main Arena Floor (60x60)
+        (
+            name: "Floor",
+            transform: (
+                translation: (0.0, -0.5, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (60.0, 1.0, 60.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/floor.masset.ron",
+                    is_visible: true,
+                    cast_shadows: false,
+                ),
+                RigidBody(
+                    body_type: Static,
+                    mass: 0.0,
+                    linear_damping: 0.0,
+                    angular_damping: 0.0,
+                    gravity_scale: 0.0,
+                    use_ccd: false,
+                ),
+                Collider(
+                    shape: Box(half_extents: (30.0, 0.5, 30.0)),
+                    friction: 0.6,
+                    restitution: 0.0,
+                    is_trigger: false,
+                ),
+            ],
+            children: [],
+        ),
+
+        // Outer Arena Walls
+        (
+            name: "WallNorth",
+            transform: (
+                translation: (0.0, 8.0, -30.5),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (62.0, 16.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (31.0, 8.0, 0.5)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "WallSouth",
+            transform: (
+                translation: (0.0, 8.0, 30.5),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (62.0, 16.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (31.0, 8.0, 0.5)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "WallWest",
+            transform: (
+                translation: (-30.5, 8.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 16.0, 62.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.5, 8.0, 31.0)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "WallEast",
+            transform: (
+                translation: (30.5, 8.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 16.0, 62.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.5, 8.0, 31.0)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Wall-Jump Corridor (Left side of arena)
+        (
+            name: "WallJumpLeft",
+            transform: (
+                translation: (-18.0, 6.0, 4.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 12.0, 16.0),
+            ),
+            components: [
+                Mesh(asset: "models/accent_block.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.5, 6.0, 8.0)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "WallJumpRight",
+            transform: (
+                translation: (-13.5, 6.0, 4.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 12.0, 16.0),
+            ),
+            components: [
+                Mesh(asset: "models/accent_block.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.5, 6.0, 8.0)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Tiered Vertical Platforms (Right side of arena)
+        (
+            name: "PlatformLow",
+            transform: (
+                translation: (14.0, 1.5, 8.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (6.0, 3.0, 6.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (3.0, 1.5, 3.0)), friction: 0.5, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "PlatformMid",
+            transform: (
+                translation: (16.0, 3.2, -2.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (6.0, 6.4, 6.0),
+            ),
+            components: [
+                Mesh(asset: "models/accent_block.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (3.0, 3.2, 3.0)), friction: 0.5, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "PlatformHigh",
+            transform: (
+                translation: (12.0, 5.2, -13.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (8.0, 10.4, 8.0),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (4.0, 5.2, 4.0)), friction: 0.5, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Center Cover Pillars
+        (
+            name: "PillarCenterLeft",
+            transform: (
+                translation: (-5.5, 4.5, -2.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (2.2, 9.0, 2.2),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (1.1, 4.5, 1.1)), friction: 0.4, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "PillarCenterRight",
+            transform: (
+                translation: (5.5, 4.5, -2.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (2.2, 9.0, 2.2),
+            ),
+            components: [
+                Mesh(asset: "models/wall.masset.ron", is_visible: true, cast_shadows: true),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (1.1, 4.5, 1.1)), friction: 0.4, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Glowing Jump Pad (Center-Front)
+        (
+            name: "JumpPadCenter",
+            transform: (
+                translation: (0.0, 0.15, 7.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (3.2, 0.3, 3.2),
+            ),
+            components: [
+                Mesh(asset: "models/jump_pad.masset.ron", is_visible: true, cast_shadows: false),
+                RigidBody(body_type: Static, mass: 0.0, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (1.6, 0.15, 1.6)), friction: 0.2, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Hidden Projectile Templates (underground at y = -50.0, cloned at runtime, all CCD-enabled)
+        (
+            name: "TemplateBullet",
+            transform: (
+                translation: (-2.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/bullet.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.008, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.10), friction: 0.0, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "TemplateNail",
+            transform: (
+                translation: (-4.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/nail.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.004, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.08), friction: 0.0, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "TemplateCoin",
+            transform: (
+                translation: (0.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/coin.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.02, angular_damping: 0.0, gravity_scale: 0.75, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.26), friction: 0.1, restitution: 0.4, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "TemplatePellet",
+            transform: (
+                translation: (2.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/pellet.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.003, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.14), friction: 0.0, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "TemplateCore",
+            transform: (
+                translation: (4.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.8, 1.8, 1.8),
+            ),
+            components: [
+                Mesh(asset: "models/pellet.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.4, linear_damping: 0.02, angular_damping: 0.0, gravity_scale: 0.85, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.28), friction: 0.1, restitution: 0.2, is_trigger: false),
+            ],
+            children: [],
+        ),
+        (
+            name: "TemplateEnemyOrb",
+            transform: (
+                translation: (6.0, -50.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(asset: "models/enemy_orb.masset.ron", is_visible: false, cast_shadows: false),
+                RigidBody(body_type: Dynamic, mass: 0.2, linear_damping: 0.0, angular_damping: 0.0, gravity_scale: 0.0, use_ccd: true),
+                Collider(shape: Sphere(radius: 0.26), friction: 0.0, restitution: 0.0, is_trigger: false),
+            ],
+            children: [],
+        ),
+
+        // Combat Enemies (Faz 3: Rusher, Spitter, Floating Heavy — Quaternius Cyberpunk Mechs)
+        (
+            name: "Enemy_Rusher_1",
+            transform: (
+                translation: (-7.0, 1.0, -10.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Dynamic, mass: 1.5, linear_damping: 0.35, angular_damping: 2.0, gravity_scale: 1.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.4, 0.85, 0.4)), friction: 0.4, restitution: 0.05, is_trigger: false),
+                Script(path: "scripts/enemy_rusher.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, -0.85, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_rusher.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+        (
+            name: "Enemy_Rusher_2",
+            transform: (
+                translation: (0.0, 1.0, -14.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Dynamic, mass: 1.5, linear_damping: 0.35, angular_damping: 2.0, gravity_scale: 1.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.4, 0.85, 0.4)), friction: 0.4, restitution: 0.05, is_trigger: false),
+                Script(path: "scripts/enemy_rusher.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, -0.85, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_rusher.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+        (
+            name: "Enemy_Rusher_3",
+            transform: (
+                translation: (7.0, 1.0, -10.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Dynamic, mass: 1.5, linear_damping: 0.35, angular_damping: 2.0, gravity_scale: 1.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.4, 0.85, 0.4)), friction: 0.4, restitution: 0.05, is_trigger: false),
+                Script(path: "scripts/enemy_rusher.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, -0.85, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_rusher.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+        (
+            name: "Enemy_Spitter_1",
+            transform: (
+                translation: (-10.0, 1.0, -18.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Dynamic, mass: 2.0, linear_damping: 0.5, angular_damping: 2.0, gravity_scale: 1.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.45, 0.95, 0.45)), friction: 0.5, restitution: 0.05, is_trigger: false),
+                Script(path: "scripts/enemy_spitter.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, -0.95, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_spitter.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+        (
+            name: "Enemy_Spitter_2",
+            transform: (
+                translation: (10.0, 1.0, -18.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Dynamic, mass: 2.0, linear_damping: 0.5, angular_damping: 2.0, gravity_scale: 1.0, use_ccd: false),
+                Collider(shape: Box(half_extents: (0.45, 0.95, 0.45)), friction: 0.5, restitution: 0.05, is_trigger: false),
+                Script(path: "scripts/enemy_spitter.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, -0.95, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_spitter.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+        (
+            name: "Enemy_Heavy_1",
+            transform: (
+                translation: (0.0, 6.5, -16.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                RigidBody(body_type: Kinematic, mass: 5.0, linear_damping: 0.2, angular_damping: 1.0, gravity_scale: 0.0, use_ccd: false),
+                Collider(shape: Sphere(radius: 1.0), friction: 0.2, restitution: 0.1, is_trigger: false),
+                Script(path: "scripts/enemy_heavy.qw", is_active: true),
+            ],
+            children: [
+                (
+                    name: "Model",
+                    transform: (translation: (0.0, 0.0, 0.0), rotation: (0.0, 0.0, 0.0, 1.0), scale: (1.0, 1.0, 1.0)),
+                    components: [Mesh(asset: "models/enemy_heavy.masset.ron", is_visible: true, cast_shadows: true)],
+                    children: [],
+                ),
+            ],
+        ),
+    ],
+)

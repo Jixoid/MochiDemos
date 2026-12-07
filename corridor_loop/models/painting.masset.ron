@@ -1,0 +1,4 @@
+RawAsset(
+	name: "HangingPainting",
+	source: File("models/polyhaven/hanging_picture_frame_01/hanging_picture_frame_01_2k.gltf"),
+)

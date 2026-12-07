@@ -1,0 +1,13 @@
+RawAsset(
+	name: "ArenaWall",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "WallMat",
+			base_color: (0.9, 0.92, 0.96, 1.0),
+			base_color_texture: Some("textures/wall_dark.png"),
+			roughness: 0.65,
+			metallic: 0.25,
+		),
+	],
+)

@@ -1,0 +1,12 @@
+RawAsset(
+	name: "PaintingFrame",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "PaintingFrameMaterial",
+			base_color: (0.14, 0.09, 0.06, 1.0),
+			roughness: 0.5,
+			metallic: 0.15,
+		),
+	],
+)

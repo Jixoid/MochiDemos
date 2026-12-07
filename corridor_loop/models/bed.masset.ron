@@ -1,0 +1,4 @@
+RawAsset(
+	name: "GothicBed",
+	source: File("models/polyhaven/GothicBed_01/GothicBed_01_2k.gltf"),
+)

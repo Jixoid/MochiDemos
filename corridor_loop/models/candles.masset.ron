@@ -1,0 +1,4 @@
+RawAsset(
+	name: "Candleholders",
+	source: File("models/polyhaven/brass_candleholders/brass_candleholders_2k.gltf"),
+)

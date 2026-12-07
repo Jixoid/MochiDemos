@@ -1,0 +1,14 @@
+RawAsset(
+	name: "CyberSpitter",
+	source: Primitive(Box(size: (0.88, 1.85, 0.88))),
+	materials: [
+		RawMaterial(
+			name: "CyberSpitterMat",
+			base_color: (0.95, 0.25, 1.0, 1.0),
+			base_color_texture: Some("textures/enemy_purple.png"),
+			roughness: 0.32,
+			metallic: 0.45,
+			emissive: (1.1, 0.15, 1.3),
+		),
+	],
+)

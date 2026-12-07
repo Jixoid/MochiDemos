@@ -1,0 +1,13 @@
+RawAsset(
+	name: "ExitSign",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "ExitSignMaterial",
+			base_color: (0.85, 0.08, 0.06, 1.0),
+			roughness: 0.3,
+			metallic: 0.0,
+			emissive: (2.5, 0.15, 0.1),
+		),
+	],
+)

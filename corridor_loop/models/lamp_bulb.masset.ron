@@ -1,0 +1,13 @@
+RawAsset(
+	name: "LampBulb",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "LampBulbMaterial",
+			base_color: (0.95, 0.96, 0.88, 1.0),
+			roughness: 0.2,
+			metallic: 0.0,
+			emissive: (1.8, 1.85, 1.55),
+		),
+	],
+)

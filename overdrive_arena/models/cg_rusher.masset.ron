@@ -1,0 +1,14 @@
+RawAsset(
+	name: "CyberRusher",
+	source: Primitive(Box(size: (0.78, 1.65, 0.78))),
+	materials: [
+		RawMaterial(
+			name: "CyberRusherMat",
+			base_color: (1.0, 0.2, 0.2, 1.0),
+			base_color_texture: Some("textures/enemy_red.png"),
+			roughness: 0.35,
+			metallic: 0.4,
+			emissive: (1.2, 0.1, 0.1),
+		),
+	],
+)

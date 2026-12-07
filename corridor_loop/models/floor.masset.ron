@@ -1,0 +1,16 @@
+RawAsset(
+	name: "Floor",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "FloorMaterial",
+			base_color: (0.62, 0.56, 0.50, 1.0),
+			roughness: 1.0,
+			metallic: 0.0,
+			base_color_texture: Some("textures/oak_wood_planks/diff.jpg"),
+			normal_texture: Some("textures/oak_wood_planks/nor_gl.jpg"),
+			metallic_roughness_texture: Some("textures/oak_wood_planks/arm.jpg"),
+			occlusion_texture: Some("textures/oak_wood_planks/arm.jpg"),
+		),
+	],
+)

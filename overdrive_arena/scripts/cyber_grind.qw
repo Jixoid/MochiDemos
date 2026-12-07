@@ -1,0 +1,625 @@
+use mochi::*;
+
+
+var g_tiles: [u64; 400] = [0; 400];
+var g_cur_h: [f32; 400] = [0.0; 400];
+var g_tgt_h: [f32; 400] = [0.0; 400];
+
+var g_tpl_rusher: u64 = 0;
+var g_tpl_spitter: u64 = 0;
+var g_tpl_heavy: u64 = 0;
+
+var g_wave_enemies: [u64; 20] = [0; 20];
+var g_wave_count: usize = 0;
+var g_wave_num: i32 = 0;
+var g_alive_enemies: i32 = 0;
+var g_intermission: f32 = 1.2;
+var g_waiting_next: bool = true;
+
+fun play_sfx(path: &str, volume: f32) {
+	let r = unsafe { path.ptr().^.& };
+	mochi_play_sound(r, 0, volume);
+}
+
+fun tile_x(idx: usize) -> f32 {
+	let gx = (idx % 20) as f32;
+	ret (gx - 9.5) * 3.0;
+}
+
+fun tile_z(idx: usize) -> f32 {
+	let gz = (idx / 20) as f32;
+	ret (gz - 9.5) * 3.0;
+}
+
+fun apply_pattern(pattern: i32) {
+	var i: usize = 0;
+	while i < 400 {
+		let gx = (i % 20) as i32;
+		let gz = (i / 20) as i32;
+		var h: f32 = 0.0;
+
+		// Keep center 2x2 around JumpPad flat
+		let is_center = (gx == 9 || gx == 10) && (gz == 9 || gz == 10);
+
+		if !is_center {
+			let dx = (gx - 9).abs().max((gx - 10).abs());
+			let dz = (gz - 9).abs().max((gz - 10).abs());
+			let ring = dx.max(dz);
+
+			if pattern == 0 {
+				// Pattern 0: Citadel Corner Towers & Mid Platforms
+				if (gx <= 2 || gx >= 17) && (gz <= 2 || gz >= 17) { h = 7.5; }
+				ef (gx <= 4 || gx >= 15) && (gz <= 4 || gz >= 15) { h = 3.5; }
+				ef (gx == 6 || gx == 13) && (gz == 6 || gz == 13) { h = 2.5; }
+			} ef pattern == 1 {
+				// Pattern 1: Stepped Ziggurat Terraces
+				if ring <= 3 { h = 0.0; }
+				ef ring <= 5 { h = 2.2; }
+				ef ring <= 7 { h = 4.6; }
+				else { h = 1.5; }
+			} ef pattern == 2 {
+				// Pattern 2: Wall-Jump Neon Megapillars
+				if (gx % 4 == 1) && (gz % 4 == 1) { h = 8.5; }
+				ef (gx % 4 == 2) && (gz % 4 == 2) { h = 3.0; }
+			} ef pattern == 3 {
+				// Pattern 3: Elevated Cross Highways & Sunken Trenches
+				if (gx >= 8 && gx <= 11) || (gz >= 8 && gz <= 11) { h = 3.6; }
+				ef ring >= 8 { h = 5.5; }
+				else { h = -1.5; }
+			} else {
+				// Pattern 4: Colosseum Bowl
+				if ring >= 9 { h = 7.0; }
+				ef ring == 8 { h = 4.5; }
+				ef ring == 7 { h = 2.2; }
+				else { h = 0.0; }
+			}
+		}
+
+		g_tgt_h[i] = h;
+		i += 1;
+	}
+}
+
+fun spawn_enemy(tpl_id: u64, pos: Vec3, hp: f32) {
+	if tpl_id == 0 || g_wave_count >= 20 { ret; }
+	let e = Entity::from_id(tpl_id).clone_at(pos);
+	if !e.is_valid() { ret; }
+	e.set_tag("enemy");
+	e.set_f32("hp", hp);
+	e.set_f32("max_hp", hp);
+	e.set_f32("no_respawn", 1.0);
+	g_wave_enemies[g_wave_count] = e.id;
+	g_wave_count += 1;
+}
+
+fun start_next_wave() {
+	g_wave_num += 1;
+	g_wave_count = 0;
+
+	var num_rushers = 3 + g_wave_num;
+	if num_rushers > 8 { num_rushers = 8; }
+
+	var num_spitters = 0;
+	if g_wave_num >= 2 {
+		num_spitters = g_wave_num;
+		if num_spitters > 6 { num_spitters = 6; }
+	}
+
+	var num_heavies = 0;
+	if g_wave_num >= 3 {
+		num_heavies = (g_wave_num - 1) / 2;
+		if num_heavies > 4 { num_heavies = 4; }
+	}
+
+	let rusher_tiles: [usize; 8] = [45, 54, 125, 134, 265, 274, 345, 354];
+	var r: usize = 0;
+	while r < (num_rushers as usize) {
+		let ti = rusher_tiles[r % 8];
+		let y = g_tgt_h[ti] + 2.2;
+		spawn_enemy(g_tpl_rusher, Vec3{ x: tile_x(ti), y: y, z: tile_z(ti) }, 40.0);
+		r += 1;
+	}
+
+	let spitter_tiles: [usize; 6] = [22, 37, 182, 197, 362, 377];
+	var s: usize = 0;
+	while s < (num_spitters as usize) {
+		let ti = spitter_tiles[s % 6];
+		let y = g_tgt_h[ti] + 2.4;
+		spawn_enemy(g_tpl_spitter, Vec3{ x: tile_x(ti), y: y, z: tile_z(ti) }, 55.0);
+		s += 1;
+	}
+
+	let heavy_x: [f32; 4] = [0.0, -14.0, 14.0, 0.0];
+	let heavy_z: [f32; 4] = [-14.0, 0.0, 0.0, 14.0];
+	var h: usize = 0;
+	while h < (num_heavies as usize) {
+		spawn_enemy(g_tpl_heavy, Vec3{ x: heavy_x[h % 4], y: 9.5, z: heavy_z[h % 4] }, 140.0);
+		h += 1;
+	}
+}
+
+![C, export]
+pub fun on_start(entity: u64) {
+	g_tiles[0] = Entity::find("CG_0").id;
+	g_tiles[1] = Entity::find("CG_1").id;
+	g_tiles[2] = Entity::find("CG_2").id;
+	g_tiles[3] = Entity::find("CG_3").id;
+	g_tiles[4] = Entity::find("CG_4").id;
+	g_tiles[5] = Entity::find("CG_5").id;
+	g_tiles[6] = Entity::find("CG_6").id;
+	g_tiles[7] = Entity::find("CG_7").id;
+	g_tiles[8] = Entity::find("CG_8").id;
+	g_tiles[9] = Entity::find("CG_9").id;
+	g_tiles[10] = Entity::find("CG_10").id;
+	g_tiles[11] = Entity::find("CG_11").id;
+	g_tiles[12] = Entity::find("CG_12").id;
+	g_tiles[13] = Entity::find("CG_13").id;
+	g_tiles[14] = Entity::find("CG_14").id;
+	g_tiles[15] = Entity::find("CG_15").id;
+	g_tiles[16] = Entity::find("CG_16").id;
+	g_tiles[17] = Entity::find("CG_17").id;
+	g_tiles[18] = Entity::find("CG_18").id;
+	g_tiles[19] = Entity::find("CG_19").id;
+	g_tiles[20] = Entity::find("CG_20").id;
+	g_tiles[21] = Entity::find("CG_21").id;
+	g_tiles[22] = Entity::find("CG_22").id;
+	g_tiles[23] = Entity::find("CG_23").id;
+	g_tiles[24] = Entity::find("CG_24").id;
+	g_tiles[25] = Entity::find("CG_25").id;
+	g_tiles[26] = Entity::find("CG_26").id;
+	g_tiles[27] = Entity::find("CG_27").id;
+	g_tiles[28] = Entity::find("CG_28").id;
+	g_tiles[29] = Entity::find("CG_29").id;
+	g_tiles[30] = Entity::find("CG_30").id;
+	g_tiles[31] = Entity::find("CG_31").id;
+	g_tiles[32] = Entity::find("CG_32").id;
+	g_tiles[33] = Entity::find("CG_33").id;
+	g_tiles[34] = Entity::find("CG_34").id;
+	g_tiles[35] = Entity::find("CG_35").id;
+	g_tiles[36] = Entity::find("CG_36").id;
+	g_tiles[37] = Entity::find("CG_37").id;
+	g_tiles[38] = Entity::find("CG_38").id;
+	g_tiles[39] = Entity::find("CG_39").id;
+	g_tiles[40] = Entity::find("CG_40").id;
+	g_tiles[41] = Entity::find("CG_41").id;
+	g_tiles[42] = Entity::find("CG_42").id;
+	g_tiles[43] = Entity::find("CG_43").id;
+	g_tiles[44] = Entity::find("CG_44").id;
+	g_tiles[45] = Entity::find("CG_45").id;
+	g_tiles[46] = Entity::find("CG_46").id;
+	g_tiles[47] = Entity::find("CG_47").id;
+	g_tiles[48] = Entity::find("CG_48").id;
+	g_tiles[49] = Entity::find("CG_49").id;
+	g_tiles[50] = Entity::find("CG_50").id;
+	g_tiles[51] = Entity::find("CG_51").id;
+	g_tiles[52] = Entity::find("CG_52").id;
+	g_tiles[53] = Entity::find("CG_53").id;
+	g_tiles[54] = Entity::find("CG_54").id;
+	g_tiles[55] = Entity::find("CG_55").id;
+	g_tiles[56] = Entity::find("CG_56").id;
+	g_tiles[57] = Entity::find("CG_57").id;
+	g_tiles[58] = Entity::find("CG_58").id;
+	g_tiles[59] = Entity::find("CG_59").id;
+	g_tiles[60] = Entity::find("CG_60").id;
+	g_tiles[61] = Entity::find("CG_61").id;
+	g_tiles[62] = Entity::find("CG_62").id;
+	g_tiles[63] = Entity::find("CG_63").id;
+	g_tiles[64] = Entity::find("CG_64").id;
+	g_tiles[65] = Entity::find("CG_65").id;
+	g_tiles[66] = Entity::find("CG_66").id;
+	g_tiles[67] = Entity::find("CG_67").id;
+	g_tiles[68] = Entity::find("CG_68").id;
+	g_tiles[69] = Entity::find("CG_69").id;
+	g_tiles[70] = Entity::find("CG_70").id;
+	g_tiles[71] = Entity::find("CG_71").id;
+	g_tiles[72] = Entity::find("CG_72").id;
+	g_tiles[73] = Entity::find("CG_73").id;
+	g_tiles[74] = Entity::find("CG_74").id;
+	g_tiles[75] = Entity::find("CG_75").id;
+	g_tiles[76] = Entity::find("CG_76").id;
+	g_tiles[77] = Entity::find("CG_77").id;
+	g_tiles[78] = Entity::find("CG_78").id;
+	g_tiles[79] = Entity::find("CG_79").id;
+	g_tiles[80] = Entity::find("CG_80").id;
+	g_tiles[81] = Entity::find("CG_81").id;
+	g_tiles[82] = Entity::find("CG_82").id;
+	g_tiles[83] = Entity::find("CG_83").id;
+	g_tiles[84] = Entity::find("CG_84").id;
+	g_tiles[85] = Entity::find("CG_85").id;
+	g_tiles[86] = Entity::find("CG_86").id;
+	g_tiles[87] = Entity::find("CG_87").id;
+	g_tiles[88] = Entity::find("CG_88").id;
+	g_tiles[89] = Entity::find("CG_89").id;
+	g_tiles[90] = Entity::find("CG_90").id;
+	g_tiles[91] = Entity::find("CG_91").id;
+	g_tiles[92] = Entity::find("CG_92").id;
+	g_tiles[93] = Entity::find("CG_93").id;
+	g_tiles[94] = Entity::find("CG_94").id;
+	g_tiles[95] = Entity::find("CG_95").id;
+	g_tiles[96] = Entity::find("CG_96").id;
+	g_tiles[97] = Entity::find("CG_97").id;
+	g_tiles[98] = Entity::find("CG_98").id;
+	g_tiles[99] = Entity::find("CG_99").id;
+	g_tiles[100] = Entity::find("CG_100").id;
+	g_tiles[101] = Entity::find("CG_101").id;
+	g_tiles[102] = Entity::find("CG_102").id;
+	g_tiles[103] = Entity::find("CG_103").id;
+	g_tiles[104] = Entity::find("CG_104").id;
+	g_tiles[105] = Entity::find("CG_105").id;
+	g_tiles[106] = Entity::find("CG_106").id;
+	g_tiles[107] = Entity::find("CG_107").id;
+	g_tiles[108] = Entity::find("CG_108").id;
+	g_tiles[109] = Entity::find("CG_109").id;
+	g_tiles[110] = Entity::find("CG_110").id;
+	g_tiles[111] = Entity::find("CG_111").id;
+	g_tiles[112] = Entity::find("CG_112").id;
+	g_tiles[113] = Entity::find("CG_113").id;
+	g_tiles[114] = Entity::find("CG_114").id;
+	g_tiles[115] = Entity::find("CG_115").id;
+	g_tiles[116] = Entity::find("CG_116").id;
+	g_tiles[117] = Entity::find("CG_117").id;
+	g_tiles[118] = Entity::find("CG_118").id;
+	g_tiles[119] = Entity::find("CG_119").id;
+	g_tiles[120] = Entity::find("CG_120").id;
+	g_tiles[121] = Entity::find("CG_121").id;
+	g_tiles[122] = Entity::find("CG_122").id;
+	g_tiles[123] = Entity::find("CG_123").id;
+	g_tiles[124] = Entity::find("CG_124").id;
+	g_tiles[125] = Entity::find("CG_125").id;
+	g_tiles[126] = Entity::find("CG_126").id;
+	g_tiles[127] = Entity::find("CG_127").id;
+	g_tiles[128] = Entity::find("CG_128").id;
+	g_tiles[129] = Entity::find("CG_129").id;
+	g_tiles[130] = Entity::find("CG_130").id;
+	g_tiles[131] = Entity::find("CG_131").id;
+	g_tiles[132] = Entity::find("CG_132").id;
+	g_tiles[133] = Entity::find("CG_133").id;
+	g_tiles[134] = Entity::find("CG_134").id;
+	g_tiles[135] = Entity::find("CG_135").id;
+	g_tiles[136] = Entity::find("CG_136").id;
+	g_tiles[137] = Entity::find("CG_137").id;
+	g_tiles[138] = Entity::find("CG_138").id;
+	g_tiles[139] = Entity::find("CG_139").id;
+	g_tiles[140] = Entity::find("CG_140").id;
+	g_tiles[141] = Entity::find("CG_141").id;
+	g_tiles[142] = Entity::find("CG_142").id;
+	g_tiles[143] = Entity::find("CG_143").id;
+	g_tiles[144] = Entity::find("CG_144").id;
+	g_tiles[145] = Entity::find("CG_145").id;
+	g_tiles[146] = Entity::find("CG_146").id;
+	g_tiles[147] = Entity::find("CG_147").id;
+	g_tiles[148] = Entity::find("CG_148").id;
+	g_tiles[149] = Entity::find("CG_149").id;
+	g_tiles[150] = Entity::find("CG_150").id;
+	g_tiles[151] = Entity::find("CG_151").id;
+	g_tiles[152] = Entity::find("CG_152").id;
+	g_tiles[153] = Entity::find("CG_153").id;
+	g_tiles[154] = Entity::find("CG_154").id;
+	g_tiles[155] = Entity::find("CG_155").id;
+	g_tiles[156] = Entity::find("CG_156").id;
+	g_tiles[157] = Entity::find("CG_157").id;
+	g_tiles[158] = Entity::find("CG_158").id;
+	g_tiles[159] = Entity::find("CG_159").id;
+	g_tiles[160] = Entity::find("CG_160").id;
+	g_tiles[161] = Entity::find("CG_161").id;
+	g_tiles[162] = Entity::find("CG_162").id;
+	g_tiles[163] = Entity::find("CG_163").id;
+	g_tiles[164] = Entity::find("CG_164").id;
+	g_tiles[165] = Entity::find("CG_165").id;
+	g_tiles[166] = Entity::find("CG_166").id;
+	g_tiles[167] = Entity::find("CG_167").id;
+	g_tiles[168] = Entity::find("CG_168").id;
+	g_tiles[169] = Entity::find("CG_169").id;
+	g_tiles[170] = Entity::find("CG_170").id;
+	g_tiles[171] = Entity::find("CG_171").id;
+	g_tiles[172] = Entity::find("CG_172").id;
+	g_tiles[173] = Entity::find("CG_173").id;
+	g_tiles[174] = Entity::find("CG_174").id;
+	g_tiles[175] = Entity::find("CG_175").id;
+	g_tiles[176] = Entity::find("CG_176").id;
+	g_tiles[177] = Entity::find("CG_177").id;
+	g_tiles[178] = Entity::find("CG_178").id;
+	g_tiles[179] = Entity::find("CG_179").id;
+	g_tiles[180] = Entity::find("CG_180").id;
+	g_tiles[181] = Entity::find("CG_181").id;
+	g_tiles[182] = Entity::find("CG_182").id;
+	g_tiles[183] = Entity::find("CG_183").id;
+	g_tiles[184] = Entity::find("CG_184").id;
+	g_tiles[185] = Entity::find("CG_185").id;
+	g_tiles[186] = Entity::find("CG_186").id;
+	g_tiles[187] = Entity::find("CG_187").id;
+	g_tiles[188] = Entity::find("CG_188").id;
+	g_tiles[189] = Entity::find("CG_189").id;
+	g_tiles[190] = Entity::find("CG_190").id;
+	g_tiles[191] = Entity::find("CG_191").id;
+	g_tiles[192] = Entity::find("CG_192").id;
+	g_tiles[193] = Entity::find("CG_193").id;
+	g_tiles[194] = Entity::find("CG_194").id;
+	g_tiles[195] = Entity::find("CG_195").id;
+	g_tiles[196] = Entity::find("CG_196").id;
+	g_tiles[197] = Entity::find("CG_197").id;
+	g_tiles[198] = Entity::find("CG_198").id;
+	g_tiles[199] = Entity::find("CG_199").id;
+	g_tiles[200] = Entity::find("CG_200").id;
+	g_tiles[201] = Entity::find("CG_201").id;
+	g_tiles[202] = Entity::find("CG_202").id;
+	g_tiles[203] = Entity::find("CG_203").id;
+	g_tiles[204] = Entity::find("CG_204").id;
+	g_tiles[205] = Entity::find("CG_205").id;
+	g_tiles[206] = Entity::find("CG_206").id;
+	g_tiles[207] = Entity::find("CG_207").id;
+	g_tiles[208] = Entity::find("CG_208").id;
+	g_tiles[209] = Entity::find("CG_209").id;
+	g_tiles[210] = Entity::find("CG_210").id;
+	g_tiles[211] = Entity::find("CG_211").id;
+	g_tiles[212] = Entity::find("CG_212").id;
+	g_tiles[213] = Entity::find("CG_213").id;
+	g_tiles[214] = Entity::find("CG_214").id;
+	g_tiles[215] = Entity::find("CG_215").id;
+	g_tiles[216] = Entity::find("CG_216").id;
+	g_tiles[217] = Entity::find("CG_217").id;
+	g_tiles[218] = Entity::find("CG_218").id;
+	g_tiles[219] = Entity::find("CG_219").id;
+	g_tiles[220] = Entity::find("CG_220").id;
+	g_tiles[221] = Entity::find("CG_221").id;
+	g_tiles[222] = Entity::find("CG_222").id;
+	g_tiles[223] = Entity::find("CG_223").id;
+	g_tiles[224] = Entity::find("CG_224").id;
+	g_tiles[225] = Entity::find("CG_225").id;
+	g_tiles[226] = Entity::find("CG_226").id;
+	g_tiles[227] = Entity::find("CG_227").id;
+	g_tiles[228] = Entity::find("CG_228").id;
+	g_tiles[229] = Entity::find("CG_229").id;
+	g_tiles[230] = Entity::find("CG_230").id;
+	g_tiles[231] = Entity::find("CG_231").id;
+	g_tiles[232] = Entity::find("CG_232").id;
+	g_tiles[233] = Entity::find("CG_233").id;
+	g_tiles[234] = Entity::find("CG_234").id;
+	g_tiles[235] = Entity::find("CG_235").id;
+	g_tiles[236] = Entity::find("CG_236").id;
+	g_tiles[237] = Entity::find("CG_237").id;
+	g_tiles[238] = Entity::find("CG_238").id;
+	g_tiles[239] = Entity::find("CG_239").id;
+	g_tiles[240] = Entity::find("CG_240").id;
+	g_tiles[241] = Entity::find("CG_241").id;
+	g_tiles[242] = Entity::find("CG_242").id;
+	g_tiles[243] = Entity::find("CG_243").id;
+	g_tiles[244] = Entity::find("CG_244").id;
+	g_tiles[245] = Entity::find("CG_245").id;
+	g_tiles[246] = Entity::find("CG_246").id;
+	g_tiles[247] = Entity::find("CG_247").id;
+	g_tiles[248] = Entity::find("CG_248").id;
+	g_tiles[249] = Entity::find("CG_249").id;
+	g_tiles[250] = Entity::find("CG_250").id;
+	g_tiles[251] = Entity::find("CG_251").id;
+	g_tiles[252] = Entity::find("CG_252").id;
+	g_tiles[253] = Entity::find("CG_253").id;
+	g_tiles[254] = Entity::find("CG_254").id;
+	g_tiles[255] = Entity::find("CG_255").id;
+	g_tiles[256] = Entity::find("CG_256").id;
+	g_tiles[257] = Entity::find("CG_257").id;
+	g_tiles[258] = Entity::find("CG_258").id;
+	g_tiles[259] = Entity::find("CG_259").id;
+	g_tiles[260] = Entity::find("CG_260").id;
+	g_tiles[261] = Entity::find("CG_261").id;
+	g_tiles[262] = Entity::find("CG_262").id;
+	g_tiles[263] = Entity::find("CG_263").id;
+	g_tiles[264] = Entity::find("CG_264").id;
+	g_tiles[265] = Entity::find("CG_265").id;
+	g_tiles[266] = Entity::find("CG_266").id;
+	g_tiles[267] = Entity::find("CG_267").id;
+	g_tiles[268] = Entity::find("CG_268").id;
+	g_tiles[269] = Entity::find("CG_269").id;
+	g_tiles[270] = Entity::find("CG_270").id;
+	g_tiles[271] = Entity::find("CG_271").id;
+	g_tiles[272] = Entity::find("CG_272").id;
+	g_tiles[273] = Entity::find("CG_273").id;
+	g_tiles[274] = Entity::find("CG_274").id;
+	g_tiles[275] = Entity::find("CG_275").id;
+	g_tiles[276] = Entity::find("CG_276").id;
+	g_tiles[277] = Entity::find("CG_277").id;
+	g_tiles[278] = Entity::find("CG_278").id;
+	g_tiles[279] = Entity::find("CG_279").id;
+	g_tiles[280] = Entity::find("CG_280").id;
+	g_tiles[281] = Entity::find("CG_281").id;
+	g_tiles[282] = Entity::find("CG_282").id;
+	g_tiles[283] = Entity::find("CG_283").id;
+	g_tiles[284] = Entity::find("CG_284").id;
+	g_tiles[285] = Entity::find("CG_285").id;
+	g_tiles[286] = Entity::find("CG_286").id;
+	g_tiles[287] = Entity::find("CG_287").id;
+	g_tiles[288] = Entity::find("CG_288").id;
+	g_tiles[289] = Entity::find("CG_289").id;
+	g_tiles[290] = Entity::find("CG_290").id;
+	g_tiles[291] = Entity::find("CG_291").id;
+	g_tiles[292] = Entity::find("CG_292").id;
+	g_tiles[293] = Entity::find("CG_293").id;
+	g_tiles[294] = Entity::find("CG_294").id;
+	g_tiles[295] = Entity::find("CG_295").id;
+	g_tiles[296] = Entity::find("CG_296").id;
+	g_tiles[297] = Entity::find("CG_297").id;
+	g_tiles[298] = Entity::find("CG_298").id;
+	g_tiles[299] = Entity::find("CG_299").id;
+	g_tiles[300] = Entity::find("CG_300").id;
+	g_tiles[301] = Entity::find("CG_301").id;
+	g_tiles[302] = Entity::find("CG_302").id;
+	g_tiles[303] = Entity::find("CG_303").id;
+	g_tiles[304] = Entity::find("CG_304").id;
+	g_tiles[305] = Entity::find("CG_305").id;
+	g_tiles[306] = Entity::find("CG_306").id;
+	g_tiles[307] = Entity::find("CG_307").id;
+	g_tiles[308] = Entity::find("CG_308").id;
+	g_tiles[309] = Entity::find("CG_309").id;
+	g_tiles[310] = Entity::find("CG_310").id;
+	g_tiles[311] = Entity::find("CG_311").id;
+	g_tiles[312] = Entity::find("CG_312").id;
+	g_tiles[313] = Entity::find("CG_313").id;
+	g_tiles[314] = Entity::find("CG_314").id;
+	g_tiles[315] = Entity::find("CG_315").id;
+	g_tiles[316] = Entity::find("CG_316").id;
+	g_tiles[317] = Entity::find("CG_317").id;
+	g_tiles[318] = Entity::find("CG_318").id;
+	g_tiles[319] = Entity::find("CG_319").id;
+	g_tiles[320] = Entity::find("CG_320").id;
+	g_tiles[321] = Entity::find("CG_321").id;
+	g_tiles[322] = Entity::find("CG_322").id;
+	g_tiles[323] = Entity::find("CG_323").id;
+	g_tiles[324] = Entity::find("CG_324").id;
+	g_tiles[325] = Entity::find("CG_325").id;
+	g_tiles[326] = Entity::find("CG_326").id;
+	g_tiles[327] = Entity::find("CG_327").id;
+	g_tiles[328] = Entity::find("CG_328").id;
+	g_tiles[329] = Entity::find("CG_329").id;
+	g_tiles[330] = Entity::find("CG_330").id;
+	g_tiles[331] = Entity::find("CG_331").id;
+	g_tiles[332] = Entity::find("CG_332").id;
+	g_tiles[333] = Entity::find("CG_333").id;
+	g_tiles[334] = Entity::find("CG_334").id;
+	g_tiles[335] = Entity::find("CG_335").id;
+	g_tiles[336] = Entity::find("CG_336").id;
+	g_tiles[337] = Entity::find("CG_337").id;
+	g_tiles[338] = Entity::find("CG_338").id;
+	g_tiles[339] = Entity::find("CG_339").id;
+	g_tiles[340] = Entity::find("CG_340").id;
+	g_tiles[341] = Entity::find("CG_341").id;
+	g_tiles[342] = Entity::find("CG_342").id;
+	g_tiles[343] = Entity::find("CG_343").id;
+	g_tiles[344] = Entity::find("CG_344").id;
+	g_tiles[345] = Entity::find("CG_345").id;
+	g_tiles[346] = Entity::find("CG_346").id;
+	g_tiles[347] = Entity::find("CG_347").id;
+	g_tiles[348] = Entity::find("CG_348").id;
+	g_tiles[349] = Entity::find("CG_349").id;
+	g_tiles[350] = Entity::find("CG_350").id;
+	g_tiles[351] = Entity::find("CG_351").id;
+	g_tiles[352] = Entity::find("CG_352").id;
+	g_tiles[353] = Entity::find("CG_353").id;
+	g_tiles[354] = Entity::find("CG_354").id;
+	g_tiles[355] = Entity::find("CG_355").id;
+	g_tiles[356] = Entity::find("CG_356").id;
+	g_tiles[357] = Entity::find("CG_357").id;
+	g_tiles[358] = Entity::find("CG_358").id;
+	g_tiles[359] = Entity::find("CG_359").id;
+	g_tiles[360] = Entity::find("CG_360").id;
+	g_tiles[361] = Entity::find("CG_361").id;
+	g_tiles[362] = Entity::find("CG_362").id;
+	g_tiles[363] = Entity::find("CG_363").id;
+	g_tiles[364] = Entity::find("CG_364").id;
+	g_tiles[365] = Entity::find("CG_365").id;
+	g_tiles[366] = Entity::find("CG_366").id;
+	g_tiles[367] = Entity::find("CG_367").id;
+	g_tiles[368] = Entity::find("CG_368").id;
+	g_tiles[369] = Entity::find("CG_369").id;
+	g_tiles[370] = Entity::find("CG_370").id;
+	g_tiles[371] = Entity::find("CG_371").id;
+	g_tiles[372] = Entity::find("CG_372").id;
+	g_tiles[373] = Entity::find("CG_373").id;
+	g_tiles[374] = Entity::find("CG_374").id;
+	g_tiles[375] = Entity::find("CG_375").id;
+	g_tiles[376] = Entity::find("CG_376").id;
+	g_tiles[377] = Entity::find("CG_377").id;
+	g_tiles[378] = Entity::find("CG_378").id;
+	g_tiles[379] = Entity::find("CG_379").id;
+	g_tiles[380] = Entity::find("CG_380").id;
+	g_tiles[381] = Entity::find("CG_381").id;
+	g_tiles[382] = Entity::find("CG_382").id;
+	g_tiles[383] = Entity::find("CG_383").id;
+	g_tiles[384] = Entity::find("CG_384").id;
+	g_tiles[385] = Entity::find("CG_385").id;
+	g_tiles[386] = Entity::find("CG_386").id;
+	g_tiles[387] = Entity::find("CG_387").id;
+	g_tiles[388] = Entity::find("CG_388").id;
+	g_tiles[389] = Entity::find("CG_389").id;
+	g_tiles[390] = Entity::find("CG_390").id;
+	g_tiles[391] = Entity::find("CG_391").id;
+	g_tiles[392] = Entity::find("CG_392").id;
+	g_tiles[393] = Entity::find("CG_393").id;
+	g_tiles[394] = Entity::find("CG_394").id;
+	g_tiles[395] = Entity::find("CG_395").id;
+	g_tiles[396] = Entity::find("CG_396").id;
+	g_tiles[397] = Entity::find("CG_397").id;
+	g_tiles[398] = Entity::find("CG_398").id;
+	g_tiles[399] = Entity::find("CG_399").id;
+
+	g_tpl_rusher = Entity::find("TemplateRusher").id;
+	g_tpl_spitter = Entity::find("TemplateSpitter").id;
+	g_tpl_heavy = Entity::find("TemplateHeavy").id;
+
+	apply_pattern(0);
+	g_intermission = 1.2;
+	g_waiting_next = true;
+}
+
+![C, export]
+pub fun on_fixed_update(entity: u64, dt: f32) {
+	// Smoothly morph only tiles still moving toward target height
+	var i: usize = 0;
+	while i < 400 {
+		let diff = g_tgt_h[i] - g_cur_h[i];
+		if diff.abs() > 0.01 {
+			g_cur_h[i] = g_cur_h[i] + diff * (dt * 4.5).clamp(0.0, 1.0);
+			let tile = Entity::from_id(g_tiles[i]);
+			if tile.is_valid() {
+				tile.set_body_pos(Vec3{ x: tile_x(i), y: -8.0 + g_cur_h[i], z: tile_z(i) });
+			}
+		}
+		i += 1;
+	}
+
+	if g_waiting_next {
+		g_intermission -= dt;
+		if g_intermission <= 0.0 {
+			g_waiting_next = false;
+			start_next_wave();
+		}
+		ret;
+	}
+
+	var alive: i32 = 0;
+	var e: usize = 0;
+	while e < g_wave_count {
+		let ent = Entity::from_id(g_wave_enemies[e]);
+		if ent.is_valid() {
+			let hp = ent.get_f32("hp", 0.0);
+			let pos = ent.pos();
+			if hp <= 0.0 || pos.y < -18.0 {
+				ent.despawn();
+				g_wave_enemies[e] = 0;
+			} else {
+				alive += 1;
+			}
+		}
+		e += 1;
+	}
+
+	g_alive_enemies = alive;
+
+	if alive == 0 {
+		play_sfx("audio/wave_clear.wav", 0.85);
+		apply_pattern(g_wave_num % 5);
+		g_intermission = 2.0;
+		g_waiting_next = true;
+	}
+}
+
+![C, export]
+pub fun on_update(entity: u64, dt: f32) {
+	let sw = hud_w();
+	let box_w: f32 = 270.0;
+	let box_h: f32 = 46.0;
+	let bx = (sw - box_w) * 0.5;
+	let by: f32 = 14.0;
+
+	// Cyber Grind Top-Center Wave Banner
+	hud_rect(bx, by, box_w, box_h, 0.04, 0.04, 0.08, 0.78);
+	hud_outline(bx, by, box_w, box_h, 2.0, 0.0, 0.92, 1.0, 0.9);
+
+	if g_waiting_next && g_wave_num > 0 {
+		hud_text_shadow(bx + 42.0, by + 14.0, 2.2, 1.0, 0.88, 0.2, 1.0, "WAVE CLEAR!");
+	} else {
+		var disp_wave = g_wave_num;
+		if disp_wave < 1 { disp_wave = 1; }
+		hud_label_int(bx + 16.0, by + 14.0, 2.2, 0.0, 0.95, 1.0, 1.0, "WAVE ", disp_wave);
+		hud_label_int(bx + 150.0, by + 14.0, 2.2, 1.0, 0.22, 0.55, 1.0, "FOES ", g_alive_enemies);
+	}
+}

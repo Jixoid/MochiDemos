@@ -1,0 +1,5 @@
+RawAsset(
+	name: "EnemySpitter",
+	source: File("models/glb/enemy_spitter.glb"),
+	scale: 1.55,
+)

@@ -1,0 +1,4 @@
+RawAsset(
+	name: "GrandfatherClock",
+	source: File("models/polyhaven/vintage_grandfather_clock_01/vintage_grandfather_clock_01_2k.gltf"),
+)

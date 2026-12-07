@@ -1,0 +1,5 @@
+RawAsset(
+	name: "WeaponSMG",
+	source: File("models/glb/smg.glb"),
+	scale: 28.0,
+)

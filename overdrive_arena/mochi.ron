@@ -1,0 +1,13 @@
+ProjectConfig(
+	name: "Overdrive Arena",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Overdrive Arena — Mochi Engine Demo",
+		width: 1280,
+		height: 720,
+		vsync: false,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/cyber_grind.mscene.ron",
+	),
+)

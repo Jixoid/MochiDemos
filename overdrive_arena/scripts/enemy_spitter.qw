@@ -1,0 +1,86 @@
+use mochi::*;
+
+
+// Enemy Archetype 2: Spitter (Stray-like ranged orb shooter, parryable orbs)
+
+var g_player: u64 = 0;
+var g_tpl_orb: u64 = 0;
+var g_last_orb: u64 = 0;
+var g_fire_timer: f32 = 1.5;
+
+![C, export]
+pub fun on_start(entity: u64) {
+	let me = Entity::from_id(entity);
+	me.set_tag("enemy");
+	me.set_f32("hp", 55.0);
+	me.set_f32("max_hp", 55.0);
+	if g_player == 0 { g_player = Entity::find("MainCamera").id; }
+	if g_tpl_orb == 0 { g_tpl_orb = Entity::find("TemplateEnemyOrb").id; }
+}
+
+![C, export]
+pub fun on_fixed_update(entity: u64, dt: f32) {
+	if g_player == 0 { ret; }
+	let me = Entity::from_id(entity);
+	let player = Entity::from_id(g_player);
+	let pos = me.pos();
+
+	if pos.y < -40.0 { ret; }
+
+	if pos.y < -15.0 {
+		if me.get_f32("no_respawn", 0.0) > 0.5 { ret; }
+		let t = mochi_get_time();
+		let phase = t - (t as i32 as f32);
+		if phase < dt * 2.0 && ((t as i32) % 5) == 0 {
+			let side = ((entity % 2) as f32 * 2.0 - 1.0) * 10.0;
+			me.set_body_pos(Vec3{ x: side, y: 1.5, z: -18.0 });
+			me.set_vel(Vec3::zero());
+			me.set_f32("hp", me.get_f32("max_hp", 55.0));
+		}
+		ret;
+	}
+
+	let ppos = player.pos();
+	me.look_at_xz(ppos);
+	me.play_anim("Walk", true, 1.15);
+	let diff = ppos - pos;
+	let dist_xz = (diff.x * diff.x + diff.z * diff.z).sqrt();
+
+	var vel = me.vel();
+	if dist_xz > 0.1 {
+		let nx = diff.x / dist_xz;
+		let nz = diff.z / dist_xz;
+		var desired_x = 0.0;
+		var desired_z = 0.0;
+		if dist_xz < 11.0 {
+			desired_x = -nx * 4.5;
+			desired_z = -nz * 4.5;
+		} ef dist_xz > 20.0 {
+			desired_x = nx * 4.5;
+			desired_z = nz * 4.5;
+		} else {
+			desired_x = -nz * 3.0;
+			desired_z = nx * 3.0;
+		}
+		vel.x = vel.x * 0.85 + desired_x * 0.15;
+		vel.z = vel.z * 0.85 + desired_z * 0.15;
+		me.set_vel(vel);
+	}
+
+	g_fire_timer -= dt;
+	if g_fire_timer <= 0.0 && g_tpl_orb != 0 && dist_xz < 38.0 {
+		g_fire_timer = 2.4;
+		if g_last_orb != 0 { Entity::from_id(g_last_orb).despawn(); }
+		let origin = pos + Vec3{ x: 0.0, y: 0.4, z: 0.0 };
+		let to_p = ppos - origin;
+		if to_p.len() > 0.5 {
+			let dir = to_p.normalized();
+			let orb = Entity::from_id(g_tpl_orb).clone_at(origin + dir * 1.2);
+			orb.set_vel(dir * 15.5);
+			orb.set_tag("enemy_orb");
+			g_last_orb = orb.id;
+			let r = unsafe { "audio/enemy_attack.ogg".ptr().^.& };
+			mochi_play_sound_3d(r, 0, origin.&, 0.75);
+		}
+	}
+}

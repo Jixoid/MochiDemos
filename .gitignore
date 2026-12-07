@@ -1,0 +1,10 @@
+# Mochi build & cooked outputs
+**/target/
+**/scripts/build/
+*.mpak
+*.apk
+*.so
+*.dll
+*.dylib
+*.o
+*.qwu

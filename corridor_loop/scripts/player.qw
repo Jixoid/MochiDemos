@@ -1,0 +1,191 @@
+use mochi::*;
+
+
+var g_step_timer: f32 = 0.0;
+var g_step_idx: i32 = 0;
+
+// Dynamic furniture handles for live collision
+var g_col_table: u64 = 0;
+var g_col_clock: u64 = 0;
+var g_col_chair: u64 = 0;
+var g_col_sofa: u64 = 0;
+var g_col_coffee: u64 = 0;
+var g_col_bed: u64 = 0;
+var g_col_lib_desk: u64 = 0;
+
+fun play_sfx(path: &str, volume: f32) {
+	let r = unsafe { path.ptr().^.& };
+	mochi_play_sound(r, 0, volume);
+}
+
+fun hits_aabb(px: f32, pz: f32, cx: f32, cz: f32, hx: f32, hz: f32) -> bool {
+	ret px >= cx - hx && px <= cx + hx && pz >= cz - hz && pz <= cz + hz;
+}
+
+fun hits_entity_aabb(px: f32, pz: f32, ent_id: u64, hx: f32, hz: f32) -> bool {
+	if ent_id == 0 { ret false; }
+	let p = Entity::from_id(ent_id).pos();
+	// Ignore entities moved underground (hidden/vanished anomalies)
+	if p.y < -2.0 { ret false; }
+	ret hits_aabb(px, pz, p.x, p.z, hx, hz);
+}
+
+fun is_in_rooms(x: f32, z: f32) -> bool {
+	// Long Corridor Segment A (27m)
+	if x >= -1.15 && x <= 1.15 && z >= -25.15 && z <= 1.05 { ret true; }
+	// Corridor Segment B (12m)
+	if x >= -1.15 && x <= 13.05 && z >= -25.15 && z <= -22.85 { ret true; }
+	// Room 1: LivingRoom Doorway & Interior (East)
+	if x >= 1.05 && x <= 1.95 && z >= -7.85 && z <= -7.15 { ret true; }
+	if x >= 1.85 && x <= 6.15 && z >= -10.15 && z <= -4.85 { ret true; }
+	// Room 2: Bedroom Doorway & Interior (West)
+	if x >= -1.95 && x <= -1.05 && z >= -13.85 && z <= -13.15 { ret true; }
+	if x >= -6.15 && x <= -1.85 && z >= -16.15 && z <= -10.85 { ret true; }
+	// Room 3: LibraryRoom Doorway & Interior (East)
+	if x >= 1.05 && x <= 1.95 && z >= -19.35 && z <= -18.65 { ret true; }
+	if x >= 1.85 && x <= 5.65 && z >= -21.15 && z <= -16.85 { ret true; }
+	ret false;
+}
+
+fun is_blocked_by_furniture(x: f32, z: f32) -> bool {
+	// Static furniture colliders (padded by player radius ~0.26m)
+	if hits_aabb(x, z, 4.1, -4.95, 1.02, 0.56) { ret true; }
+	if hits_aabb(x, z, -5.85, -11.6, 0.56, 0.54) { ret true; }
+	if hits_aabb(x, z, 3.6, -20.95, 1.0, 0.68) { ret true; }
+	if hits_aabb(x, z, 4.2, -19.0, 0.58, 0.58) { ret true; }
+
+	// Dynamic furniture colliders (follow anomaly movements)
+	if hits_entity_aabb(x, z, g_col_table, 0.56, 0.98) { ret true; }
+	if hits_entity_aabb(x, z, g_col_clock, 0.48, 0.54) { ret true; }
+	if hits_entity_aabb(x, z, g_col_chair, 0.56, 0.58) { ret true; }
+	if hits_entity_aabb(x, z, g_col_sofa, 1.12, 0.62) { ret true; }
+	if hits_entity_aabb(x, z, g_col_coffee, 0.96, 0.68) { ret true; }
+	if hits_entity_aabb(x, z, g_col_bed, 1.25, 0.98) { ret true; }
+	if hits_entity_aabb(x, z, g_col_lib_desk, 0.56, 0.98) { ret true; }
+
+	ret false;
+}
+
+fun is_walkable(x: f32, z: f32) -> bool {
+	ret is_in_rooms(x, z) && !is_blocked_by_furniture(x, z);
+}
+
+![C, export]
+pub fun on_start(entity: u64) {
+	mochi_set_aa_mode(9);
+	mochi_set_cursor_captured(true);
+
+	g_col_table = Entity::find("SideTable").id;
+	g_col_clock = Entity::find("GrandfatherClock").id;
+	g_col_chair = Entity::find("Chair").id;
+	g_col_sofa = Entity::find("LivingSofa").id;
+	g_col_coffee = Entity::find("LivingCoffeeTable").id;
+	g_col_bed = Entity::find("BedroomBed").id;
+	g_col_lib_desk = Entity::find("LibraryDesk").id;
+}
+
+![C, export]
+pub fun on_update(entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+
+	// Cursor Capture & Quit
+	if mochi_is_key_just_pressed(27) {
+		if mochi_is_cursor_captured() {
+			mochi_set_cursor_captured(false);
+		} else {
+			mochi_quit();
+		}
+	}
+	if !mochi_is_cursor_captured() && mochi_is_mouse_button_down(0) {
+		mochi_set_cursor_captured(true);
+	}
+	if mochi_is_key_just_pressed(9) {
+		mochi_toggle_cursor_capture();
+	}
+
+	// First-Person Mouse Look
+	if mochi_is_cursor_captured() {
+		var dx: f32 = 0.0;
+		var dy: f32 = 0.0;
+		mochi_get_mouse_delta(dx.&mut, dy.&mut);
+		if dx != 0.0 || dy != 0.0 {
+			mochi_camera_look(entity, -dy * 0.002, -dx * 0.002);
+		}
+	}
+
+	// First-Person Movement (WASD + Shift)
+	let is_sprinting = mochi_is_key_down(16);
+	var walk_speed: f32 = 2.8;
+	if is_sprinting { walk_speed = 4.2; }
+	let step = walk_speed * dt;
+
+	var forward: f32 = 0.0;
+	var right: f32 = 0.0;
+	if mochi_is_key_down(87) { forward += step; }
+	if mochi_is_key_down(83) { forward -= step; }
+	if mochi_is_key_down(68) { right += step; }
+	if mochi_is_key_down(65) { right -= step; }
+
+	let old_pos = me.pos();
+	let is_moving = forward != 0.0 || right != 0.0;
+	if is_moving {
+		mochi_move_relative(entity, forward, right, 0.0);
+
+		g_step_timer -= dt;
+		if g_step_timer <= 0.0 {
+			if is_sprinting { g_step_timer = 0.34; }
+			else { g_step_timer = 0.50; }
+
+			if g_step_idx == 0 { play_sfx("audio/footstep_1.wav", 0.36); }
+			ef g_step_idx == 1 { play_sfx("audio/footstep_2.wav", 0.36); }
+			else { play_sfx("audio/footstep_3.wav", 0.36); }
+
+			g_step_idx = (g_step_idx + 1) % 3;
+		}
+	} else {
+		g_step_timer = 0.12;
+	}
+
+	var pos = me.pos();
+
+	// Multi-Room & Solid Furniture Collision with Smooth Axis Sliding
+	if !is_walkable(pos.x, pos.z) {
+		if is_walkable(pos.x, old_pos.z) {
+			pos.z = old_pos.z;
+		} ef is_walkable(old_pos.x, pos.z) {
+			pos.x = old_pos.x;
+		} else {
+			pos.x = old_pos.x;
+			pos.z = old_pos.z;
+		}
+	}
+
+	// Locked Eye Height (1.65m) + Subtle Walking Head-Bob
+	var eye_y: f32 = 1.65;
+	if is_moving {
+		var phase = mochi_get_time() * 2.2;
+		while phase >= 1.0 { phase -= 1.0; }
+		var wave: f32 = 0.0;
+		if phase < 0.5 { wave = phase * 4.0 - 1.0; }
+		else { wave = (1.0 - phase) * 4.0 - 1.0; }
+		eye_y = 1.65 + wave * 0.03;
+	}
+	pos.y = eye_y;
+
+	// Quick Reset ('R' key - keycode 82)
+	if mochi_is_key_just_pressed(82) {
+		pos = Vec3{ x: 0.0, y: 1.65, z: -0.4 };
+	}
+
+	me.set_pos(pos);
+
+	// Flashlight Toggle ('F' key - keycode 70)
+	if mochi_is_key_just_pressed(70) {
+		play_sfx("audio/flashlight_click.wav", 0.55);
+		if mochi_get_spot_light_intensity(entity) > 0.01 {
+			mochi_set_spot_light_intensity(entity, 0.0);
+		} else {
+			mochi_set_spot_light_intensity(entity, 10.0);
+		}
+	}
+}

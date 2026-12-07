@@ -1,0 +1,1364 @@
+use mochi::*;
+
+
+// Player Controller
+
+// Movement State
+var g_vel_x: f32 = 0.0;
+var g_vel_y: f32 = 0.0;
+var g_vel_z: f32 = 0.0;
+var g_grounded: bool = false;
+var g_coyote_timer: f32 = 0.0;
+var g_jump_buffer: f32 = 0.0;
+
+var g_stamina: f32 = 3.0;
+var g_dash_timer: f32 = 0.0;
+var g_dash_dir_x: f32 = 0.0;
+var g_dash_dir_z: f32 = 0.0;
+var g_iframes: f32 = 0.0;
+
+var g_sliding: bool = false;
+var g_slide_dir_x: f32 = 0.0;
+var g_slide_dir_z: f32 = 0.0;
+var g_slamming: bool = false;
+var g_slam_storage_timer: f32 = 0.0;
+var g_wall_jumps: i32 = 0;
+var g_fov: f32 = 90.0;
+
+// Health & Style
+var g_hp: f32 = 100.0;
+var g_hard_damage: f32 = 0.0;
+var g_style_points: f32 = 0.0;
+var g_revolver_fresh: f32 = 1.5;
+var g_shotgun_fresh: f32 = 1.5;
+var g_smg_fresh: f32 = 1.5;
+var g_feed_kind: i32 = 0; // 1=RICOSHOT, 2=PARRY, 3=PROJ BOOST, 4=NUCLEAR, 5=SLAM, 6=KILL
+var g_feed_timer: f32 = 0.0;
+var g_hurt_flash: f32 = 0.0;
+var g_parry_flash: f32 = 0.0;
+
+// Weapons & Combat
+var g_weapon: i32 = 0; // 0 = Revolver (350 m/s, 8g), 1 = Shotgun (x8, 400 m/s, 3g), 2 = SMG (Full-Auto, 320 m/s, 4g)
+var g_fire_cd: f32 = 0.0;
+var g_recoil: f32 = 0.0;
+var g_coins_avail: f32 = 4.0;
+var g_parry_cd: f32 = 0.0;
+var g_arm_anim: f32 = 0.0;
+var g_flash_timer: f32 = 0.0;
+
+// Cached Scene Entities
+var g_revolver: u64 = 0;
+var g_shotgun: u64 = 0;
+var g_smg: u64 = 0;
+var g_arm: u64 = 0;
+var g_jump_pad: u64 = 0;
+var g_tpl_bullet: u64 = 0;
+var g_tpl_nail: u64 = 0;
+var g_tpl_coin: u64 = 0;
+var g_tpl_pellet: u64 = 0;
+var g_tpl_core: u64 = 0;
+
+// Fixed-size Projectile Pools
+var g_buls: [u64; 4] = [0; 4];
+var g_bul_t: [f32; 4] = [0.0; 4];
+var g_bul_prev: [Vec3; 4] = [Vec3{ x: 0.0, y: 0.0, z: 0.0 }; 4];
+var g_nails: [u64; 12] = [0; 12];
+var g_nail_t: [f32; 12] = [0.0; 12];
+var g_nail_prev: [Vec3; 12] = [Vec3{ x: 0.0, y: 0.0, z: 0.0 }; 12];
+var g_nail_cursor: usize = 0;
+var g_coins: [u64; 4] = [0; 4];
+var g_coin_t: [f32; 4] = [0.0; 4];
+var g_pellets: [u64; 8] = [0; 8];
+var g_pel_prev: [Vec3; 8] = [Vec3{ x: 0.0, y: 0.0, z: 0.0 }; 8];
+var g_pellet_t: f32 = 0.0;
+var g_pellet_boosted: bool = false;
+var g_core_ent: u64 = 0;
+var g_core_timer: f32 = 0.0;
+
+
+// Helpers
+
+fun play_sfx(path: &str, volume: f32) {
+	let r = unsafe { path.ptr().^.& };
+	mochi_play_sound(r, 0, volume);
+}
+
+fun play_sfx_3d(path: &str, pos: Vec3, volume: f32) {
+	let r = unsafe { path.ptr().^.& };
+	mochi_play_sound_3d(r, 0, pos.&, volume);
+}
+
+fun seg_dist(a: Vec3, b: Vec3, p: Vec3) -> f32 {
+	let ab = b - a;
+	let ab_len_sq = ab.dot(ab);
+	if ab_len_sq < 0.00001 {
+		ret a.dist(p);
+	}
+	let t = ((p - a).dot(ab) / ab_len_sq).clamp(0.0, 1.0);
+	ret (a + ab * t).dist(p);
+}
+
+fun flash_light(player: Entity, r: f32, g: f32, b: f32, intensity: f32, duration: f32) {
+	player.set_light(r, g, b, intensity);
+	g_flash_timer = duration;
+}
+
+fun add_style(points: f32) {
+	var mult = 1.0;
+	if !g_grounded { mult += 1.0; }
+	if g_sliding { mult += 0.75; }
+	var fresh = g_revolver_fresh;
+	if g_weapon == 1 { fresh = g_shotgun_fresh; }
+	if g_weapon == 2 { fresh = g_smg_fresh; }
+	g_style_points = (g_style_points + points * mult * fresh).clamp(0.0, 1500.0);
+}
+
+fun damage_enemy(target: Entity, dmg: f32, hit_pos: Vec3, knock_dir: Vec3, knock_strength: f32, player: Entity, player_pos: Vec3) {
+	if !target.is_valid() || !target.has_tag("enemy") {
+		ret;
+	}
+	var hp = target.get_f32("hp", 0.0);
+	if hp <= 0.0 {
+		ret;
+	}
+
+	hp -= dmg;
+	target.set_f32("hp", hp);
+
+	// Blood is Fuel: close-range damage heals player
+	if player_pos.dist(hit_pos) <= 5.5 {
+		let max_hp = 100.0 - g_hard_damage;
+		g_hp = (g_hp + dmg * 0.45).clamp(0.0, max_hp);
+		flash_light(player, 1.0, 0.12, 0.12, 10.0, 0.08);
+	}
+
+	target.apply_impulse(knock_dir * knock_strength + Vec3{ x: 0.0, y: 2.5, z: 0.0 });
+
+	if hp <= 0.0 {
+		target.set_body_pos(Vec3{ x: 0.0, y: -35.0, z: 0.0 });
+		target.set_vel(Vec3::zero());
+		add_style(100.0);
+		if g_feed_timer < 0.4 { g_feed_kind = 6; g_feed_timer = 1.1; }
+		mochi_trigger_hitstop(0.03);
+		play_sfx_3d("audio/enemy_destroy.ogg", hit_pos, 0.9);
+	} else {
+		play_sfx_3d("audio/enemy_hurt.ogg", hit_pos, 0.7);
+	}
+}
+
+fun explode_aoe(blast_pos: Vec3, radius: f32, dmg: f32, knock: f32, player: Entity, player_pos: Vec3) {
+	var hits: [u64; 64] = [0; 64];
+	let count = mochi_overlap_sphere(blast_pos.&, radius, 0xFFFFFFFF, hits[0].&mut, 64);
+	var i: u64 = 0;
+	while i < count {
+		let ent = Entity::from_id(hits[i as usize]);
+		if ent.has_tag("enemy") && ent.get_f32("hp", 0.0) > 0.0 {
+			let ep = ent.pos();
+			let dir = (ep - blast_pos + Vec3{ x: 0.0, y: 1.5, z: 0.0 }).normalized();
+			damage_enemy(ent, dmg, ep, dir, knock, player, player_pos);
+		}
+		i += 1;
+	}
+}
+
+fun find_nearest_enemy_within(origin: Vec3, max_radius: f32) -> Entity {
+	var hits: [u64; 128] = [0; 128];
+	let count = mochi_overlap_sphere(origin.&, max_radius, 0xFFFFFFFF, hits[0].&mut, 128);
+	var best = Entity::null();
+	var best_dist: f32 = max_radius + 1.0;
+	var i: u64 = 0;
+	while i < count {
+		let ent = Entity::from_id(hits[i as usize]);
+		if ent.has_tag("enemy") && ent.get_f32("hp", 0.0) > 0.0 {
+			let ep = ent.pos();
+			if ep.y > -10.0 {
+				let d = origin.dist(ep);
+				if d < best_dist {
+					best_dist = d;
+					best = ent;
+				}
+			}
+		}
+		i += 1;
+	}
+	ret best;
+}
+
+fun find_nearest_enemy(origin: Vec3) -> Entity {
+	let near = find_nearest_enemy_within(origin, 22.0);
+	if near.is_valid() { ret near; }
+	ret find_nearest_enemy_within(origin, 60.0);
+}
+
+fun sweep_projectile_enemy(prev_pos: Vec3, cur_pos: Vec3, vel: Vec3, radius: f32, player_id: u64, out_pt: &mut Vec3) -> Entity {
+	let delta = cur_pos - prev_pos;
+	let dist = delta.len();
+	if dist > 0.001 {
+		let dir = delta * (1.0 / dist);
+		var hit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+		if mochi_sweep_sphere(prev_pos.&, radius, dir.&, dist + 0.35, 0xFFFFFFFF, player_id, hit.&mut) {
+			let ent = Entity::from_id(hit.entity);
+			if ent.has_tag("enemy") && ent.get_f32("hp", 0.0) > 0.0 {
+				out_pt.^ = hit.point;
+				ret ent;
+			}
+		}
+	}
+	// If CCD already stopped/bounced the projectile on impact, check immediate impact radius
+	if vel.len() < 60.0 {
+		let imp = find_nearest_enemy_within(cur_pos, 2.0);
+		if imp.is_valid() {
+			out_pt.^ = cur_pos;
+			ret imp;
+		}
+	}
+	ret Entity::null();
+}
+
+fun switch_weapon(new_w: i32) {
+	if g_weapon != new_w {
+		play_sfx("audio/weapon_change.ogg", 0.55);
+	}
+	g_weapon = new_w;
+	let show = Vec3{ x: 1.0, y: 1.0, z: 1.0 };
+	let hide = Vec3::zero();
+	if new_w == 0 {
+		mochi_set_scale(g_revolver, show.&);
+		mochi_set_scale(g_shotgun, hide.&);
+		mochi_set_scale(g_smg, hide.&);
+	} ef new_w == 1 {
+		mochi_set_scale(g_revolver, hide.&);
+		mochi_set_scale(g_shotgun, show.&);
+		mochi_set_scale(g_smg, hide.&);
+	} else {
+		mochi_set_scale(g_revolver, hide.&);
+		mochi_set_scale(g_shotgun, hide.&);
+		mochi_set_scale(g_smg, show.&);
+	}
+}
+
+
+// Combat (Revolver 350 m/s 8g, Shotgun x8 400 m/s 3g, Coin, Core, Parry)
+
+fun fire_revolver(player: Entity, player_pos: Vec3, fwd: Vec3, right: Vec3, up: Vec3) {
+	g_fire_cd = 0.24;
+	g_recoil = 1.0;
+	play_sfx("audio/blaster.ogg", 0.8);
+	flash_light(player, 0.4, 0.85, 1.0, 14.0, 0.05);
+	g_revolver_fresh = (g_revolver_fresh - 0.12).clamp(0.5, 1.5);
+	g_shotgun_fresh = (g_shotgun_fresh + 0.25).clamp(0.5, 1.5);
+
+	let tpl = Entity::from_id(g_tpl_bullet);
+	if !tpl.is_valid() { ret; }
+
+	var aim_pt = player_pos + fwd * 80.0;
+	var hit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+	if mochi_raycast_ignore(player_pos.&, fwd.&, 120.0, 0xFFFFFFFF, player.id, hit.&mut) && hit.distance > 1.2 {
+		aim_pt = hit.point;
+	}
+
+	let muzzle = player_pos + fwd * 0.95 + right * 0.18 - up * 0.10;
+	let dir = (aim_pt - muzzle).normalized();
+	let bul = tpl.clone_at(muzzle);
+	if !bul.is_valid() { ret; }
+	bul.set_vel(dir * 350.0);
+
+	var slot: usize = 0;
+	while slot < 4 {
+		if g_buls[slot] == 0 {
+			g_buls[slot] = bul.id;
+			g_bul_t[slot] = 1.6;
+			g_bul_prev[slot] = muzzle;
+			ret;
+		}
+		slot += 1;
+	}
+	Entity::from_id(g_buls[0]).despawn();
+	g_buls[0] = bul.id;
+	g_bul_t[0] = 1.6;
+	g_bul_prev[0] = muzzle;
+}
+
+fun toss_coin(player_pos: Vec3, fwd: Vec3) {
+	let tpl = Entity::from_id(g_tpl_coin);
+	if g_coins_avail < 1.0 || !tpl.is_valid() { ret; }
+	g_coins_avail -= 1.0;
+	play_sfx("audio/coin_toss.wav", 0.75);
+
+	let coin = tpl.clone_at(player_pos + fwd * 1.1 + Vec3{ x: 0.0, y: 0.15, z: 0.0 });
+	if !coin.is_valid() { ret; }
+	coin.set_tag("coin");
+	coin.set_vel(Vec3{
+		x: g_vel_x + fwd.x * 16.0,
+		y: g_vel_y * 0.4 + fwd.y * 8.0 + 9.5,
+		z: g_vel_z + fwd.z * 16.0,
+	});
+
+	var slot: usize = 0;
+	while slot < 4 {
+		if g_coins[slot] == 0 {
+			g_coins[slot] = coin.id;
+			g_coin_t[slot] = 3.2;
+			ret;
+		}
+		slot += 1;
+	}
+	Entity::from_id(g_coins[0]).despawn();
+	g_coins[0] = coin.id;
+	g_coin_t[0] = 3.2;
+}
+
+fun fire_shotgun(player: Entity, player_pos: Vec3, fwd: Vec3, right: Vec3, up: Vec3) {
+	g_fire_cd = 0.62;
+	g_recoil = 1.4;
+	play_sfx("audio/blaster_repeater.ogg", 0.95);
+	flash_light(player, 1.0, 0.55, 0.15, 20.0, 0.07);
+	g_shotgun_fresh = (g_shotgun_fresh - 0.15).clamp(0.5, 1.5);
+	g_revolver_fresh = (g_revolver_fresh + 0.25).clamp(0.5, 1.5);
+
+	var c: usize = 0;
+	while c < 8 {
+		if g_pellets[c] != 0 {
+			Entity::from_id(g_pellets[c]).despawn();
+			g_pellets[c] = 0;
+		}
+		c += 1;
+	}
+	g_pellet_boosted = false;
+
+	let tpl = Entity::from_id(g_tpl_pellet);
+	if !tpl.is_valid() { ret; }
+
+	let muzzle = player_pos + fwd * 1.05 + right * 0.20 - up * 0.12;
+	let spread_x: [f32; 8] = [0.0, 0.065, -0.065, 0.0, 0.0, 0.048, -0.048, 0.048];
+	let spread_y: [f32; 8] = [0.0, 0.0, 0.0, 0.060, -0.060, 0.045, 0.045, -0.045];
+
+	var k: usize = 0;
+	while k < 8 {
+		let sx = spread_x[k];
+		let sy = spread_y[k];
+		let dir = (fwd + right * sx + up * sy).normalized();
+		let spawn_p = muzzle + right * (sx * 1.4) + up * (sy * 1.4);
+		let p = tpl.clone_at(spawn_p);
+		p.set_vel(dir * 400.0);
+		g_pellets[k] = p.id;
+		g_pel_prev[k] = spawn_p;
+		k += 1;
+	}
+	g_pellet_t = 1.2;
+}
+
+fun fire_core_eject(player_pos: Vec3, fwd: Vec3) {
+	let tpl = Entity::from_id(g_tpl_core);
+	if !tpl.is_valid() { ret; }
+	if g_core_ent != 0 { Entity::from_id(g_core_ent).despawn(); }
+	g_fire_cd = 0.7;
+	g_recoil = 1.2;
+
+	let core = tpl.clone_at(player_pos + fwd * 1.2);
+	core.set_vel(Vec3{
+		x: g_vel_x * 0.5 + fwd.x * 24.0,
+		y: fwd.y * 20.0 + 7.5,
+		z: g_vel_z * 0.5 + fwd.z * 24.0,
+	});
+	g_core_ent = core.id;
+	g_core_timer = 3.0;
+}
+
+fun spawn_smg_round(muzzle: Vec3, dir: Vec3, speed: f32) {
+	let tpl = Entity::from_id(g_tpl_nail);
+	if !tpl.is_valid() { ret; }
+	let idx = g_nail_cursor;
+	g_nail_cursor = (g_nail_cursor + 1) % 12;
+	if g_nails[idx] != 0 {
+		Entity::from_id(g_nails[idx]).despawn();
+	}
+	let n = tpl.clone_at(muzzle);
+	if !n.is_valid() { ret; }
+	n.set_vel(dir * speed);
+	g_nails[idx] = n.id;
+	g_nail_t[idx] = 1.1;
+	g_nail_prev[idx] = muzzle;
+}
+
+fun fire_smg(player: Entity, player_pos: Vec3, fwd: Vec3, right: Vec3, up: Vec3) {
+	// Full-Auto ~13.5 RPS, 320 m/s, 4g CCD rounds
+	g_fire_cd = 0.074;
+	g_recoil = 0.55;
+	play_sfx("audio/smg_fire.wav", 0.65);
+	flash_light(player, 1.0, 0.82, 0.25, 11.0, 0.035);
+	g_smg_fresh = (g_smg_fresh - 0.03).clamp(0.5, 1.5);
+	g_revolver_fresh = (g_revolver_fresh + 0.06).clamp(0.5, 1.5);
+	g_shotgun_fresh = (g_shotgun_fresh + 0.06).clamp(0.5, 1.5);
+
+	let jitter_x: [f32; 8] = [0.008, -0.012, 0.014, -0.006, 0.010, -0.014, 0.004, -0.009];
+	let jitter_y: [f32; 8] = [0.006, 0.010, -0.008, 0.012, -0.010, 0.005, -0.012, 0.008];
+	let j = g_nail_cursor % 8;
+	let muzzle = player_pos + fwd * 1.0 + right * 0.20 - up * 0.11;
+	let dir = (fwd + right * jitter_x[j] + up * jitter_y[j]).normalized();
+	spawn_smg_round(muzzle, dir, 320.0);
+}
+
+fun fire_smg_overheat(player: Entity, player_pos: Vec3, fwd: Vec3, right: Vec3, up: Vec3) {
+	// Alt-Fire: 6-round superheated burst at 450 m/s!
+	g_fire_cd = 0.55;
+	g_recoil = 1.25;
+	play_sfx("audio/blaster_repeater.ogg", 0.9);
+	flash_light(player, 1.0, 0.45, 0.1, 24.0, 0.09);
+
+	let muzzle = player_pos + fwd * 1.0 + right * 0.20 - up * 0.11;
+	let sx_arr: [f32; 6] = [0.0, 0.025, -0.025, 0.015, -0.015, 0.0];
+	let sy_arr: [f32; 6] = [0.0, 0.015, 0.015, -0.020, -0.020, 0.028];
+	var k: usize = 0;
+	while k < 6 {
+		let dir = (fwd + right * sx_arr[k] + up * sy_arr[k]).normalized();
+		spawn_smg_round(muzzle + right * (sx_arr[k] * 1.2), dir, 450.0);
+		k += 1;
+	}
+}
+
+fun update_projectiles(player: Entity, player_pos: Vec3, dt: f32) {
+	// 1) Revolver Bullets (350 m/s, 8g CCD)
+	var b: usize = 0;
+	while b < 4 {
+		let bul = Entity::from_id(g_buls[b]);
+		if bul.is_valid() {
+			let bpos = bul.pos();
+			let bvel = bul.vel();
+			let spd = bvel.len();
+			let prev_pos = g_bul_prev[b];
+			g_bul_prev[b] = bpos;
+
+			var dir = (bpos - prev_pos).normalized();
+			if spd > 1.0 { dir = bvel * (1.0 / spd); }
+			var consumed = false;
+
+			// Marksman Coin Ricoshot
+			var ci: usize = 0;
+			while ci < 4 && !consumed {
+				let coin = Entity::from_id(g_coins[ci]);
+				if coin.is_valid() {
+					let cpos = coin.pos();
+					if seg_dist(prev_pos, bpos, cpos) < 1.35 {
+						coin.despawn();
+						g_coins[ci] = 0;
+						g_coin_t[ci] = 0.0;
+						play_sfx("audio/ricoshot.wav", 0.9);
+						flash_light(player, 1.0, 0.9, 0.2, 24.0, 0.1);
+						mochi_trigger_hitstop(0.045);
+						add_style(160.0);
+						g_feed_kind = 1; g_feed_timer = 1.6; g_parry_flash = 0.22;
+
+						let target = find_nearest_enemy(cpos);
+						if target.is_valid() {
+							let tp = target.pos();
+							let rdir = (tp + Vec3{ x: 0.0, y: 0.3, z: 0.0 } - cpos).normalized();
+							bul.set_body_pos(cpos);
+							bul.set_vel(rdir * 420.0);
+							g_bul_prev[b] = cpos;
+							damage_enemy(target, 65.0, tp, rdir, 15.0, player, player_pos);
+						}
+						consumed = true;
+					}
+				}
+				ci += 1;
+			}
+
+			// Core Eject Nuclear Detonation
+			if !consumed && g_core_ent != 0 {
+				let core = Entity::from_id(g_core_ent);
+				let core_p = core.pos();
+				if seg_dist(prev_pos, bpos, core_p) < 1.45 {
+					core.despawn();
+					g_core_ent = 0;
+					g_core_timer = 0.0;
+					play_sfx("audio/explosion.wav", 1.0);
+					flash_light(player, 1.0, 0.45, 0.1, 35.0, 0.15);
+					mochi_trigger_hitstop(0.08);
+					add_style(250.0);
+					g_feed_kind = 4; g_feed_timer = 1.8; g_parry_flash = 0.3;
+					explode_aoe(core_p, 12.0, 95.0, 22.0, player, player_pos);
+					bul.despawn();
+					g_buls[b] = 0;
+					g_bul_t[b] = 0.0;
+					consumed = true;
+				}
+			}
+
+			// Enemy Hit along swept path (works even if CCD already stopped the bullet!)
+			if !consumed {
+				var hit_pt = bpos;
+				let ent = sweep_projectile_enemy(prev_pos, bpos, bvel, 0.24, player.id, hit_pt.&mut);
+				if ent.is_valid() {
+					let ep = ent.pos();
+					var dmg = 24.0;
+					if hit_pt.y > ep.y + 0.35 {
+						dmg = 48.0; // +HEADSHOT
+						add_style(85.0);
+					} else {
+						add_style(30.0);
+					}
+					damage_enemy(ent, dmg, hit_pt, dir, 8.0, player, player_pos);
+					bul.despawn();
+					g_buls[b] = 0;
+					g_bul_t[b] = 0.0;
+					consumed = true;
+				}
+			}
+
+			// Despawn after CCD wall/floor impact (only AFTER enemy hit check!)
+			if !consumed && spd < 60.0 {
+				bul.despawn();
+				g_buls[b] = 0;
+				g_bul_t[b] = 0.0;
+			}
+		}
+		b += 1;
+	}
+
+	// 2) Shotgun Pellets (x8, 400 m/s, 3g CCD; 500 m/s when Boosted)
+	if g_pellet_t > 0.0 {
+		var pi: usize = 0;
+		while pi < 8 {
+			let pel = Entity::from_id(g_pellets[pi]);
+			if pel.is_valid() {
+				let ppos = pel.pos();
+				let pvel = pel.vel();
+				let spd = pvel.len();
+				let prev_pos = g_pel_prev[pi];
+				g_pel_prev[pi] = ppos;
+
+				var dir = (ppos - prev_pos).normalized();
+				if spd > 1.0 { dir = pvel * (1.0 / spd); }
+
+				var hit_pt = ppos;
+				let ent = sweep_projectile_enemy(prev_pos, ppos, pvel, 0.26, player.id, hit_pt.&mut);
+				if ent.is_valid() {
+					if g_pellet_boosted {
+						explode_aoe(hit_pt, 6.5, 55.0, 18.0, player, player_pos);
+						flash_light(player, 1.0, 0.6, 0.1, 26.0, 0.1);
+						g_pellet_boosted = false;
+					} else {
+						damage_enemy(ent, 11.0, hit_pt, dir, 5.0, player, player_pos);
+						add_style(16.0);
+					}
+					pel.despawn();
+					g_pellets[pi] = 0;
+				} ef spd < 60.0 {
+					if g_pellet_boosted {
+						explode_aoe(ppos, 6.5, 55.0, 18.0, player, player_pos);
+						flash_light(player, 1.0, 0.6, 0.1, 26.0, 0.1);
+						g_pellet_boosted = false;
+					}
+					pel.despawn();
+					g_pellets[pi] = 0;
+				}
+			}
+			pi += 1;
+		}
+	}
+
+	// 3) SMG / Nailgun Rounds (12-slot CCD pool, 320-450 m/s, 4g)
+	var ni: usize = 0;
+	while ni < 12 {
+		let nail = Entity::from_id(g_nails[ni]);
+		if nail.is_valid() {
+			let npos = nail.pos();
+			let nvel = nail.vel();
+			let spd = nvel.len();
+			let prev_pos = g_nail_prev[ni];
+			g_nail_prev[ni] = npos;
+
+			var dir = (npos - prev_pos).normalized();
+			if spd > 1.0 { dir = nvel * (1.0 / spd); }
+
+			var hit_pt = npos;
+			let ent = sweep_projectile_enemy(prev_pos, npos, nvel, 0.22, player.id, hit_pt.&mut);
+			if ent.is_valid() {
+				var dmg = 9.0;
+				if spd > 400.0 { dmg = 16.0; } // Overheat burst bonus
+				damage_enemy(ent, dmg, hit_pt, dir, 3.2, player, player_pos);
+				add_style(14.0);
+				nail.despawn();
+				g_nails[ni] = 0;
+				g_nail_t[ni] = 0.0;
+			} ef spd < 60.0 {
+				nail.despawn();
+				g_nails[ni] = 0;
+				g_nail_t[ni] = 0.0;
+			}
+		}
+		ni += 1;
+	}
+
+	// 4) Core Eject proximity detonation
+	if g_core_ent != 0 {
+		let core = Entity::from_id(g_core_ent);
+		let cp = core.pos();
+		var hits: [u64; 8] = [0; 8];
+		let count = mochi_overlap_sphere(cp.&, 1.4, 0xFFFFFFFF, hits[0].&mut, 8);
+		var i: u64 = 0;
+		while i < count {
+			let ent = Entity::from_id(hits[i as usize]);
+			if ent.has_tag("enemy") && ent.get_f32("hp", 0.0) > 0.0 {
+				core.despawn();
+				g_core_ent = 0;
+				g_core_timer = 0.0;
+				flash_light(player, 1.0, 0.5, 0.1, 24.0, 0.1);
+				explode_aoe(cp, 6.0, 45.0, 15.0, player, player_pos);
+				add_style(90.0);
+				break;
+			}
+			i += 1;
+		}
+	}
+}
+
+fun perform_parry(player: Entity, player_pos: Vec3, fwd: Vec3) {
+	g_parry_cd = 0.35;
+	g_arm_anim = 0.22;
+	Entity::from_id(g_arm).set_visible(true);
+
+	// 1) Projectile Boost on fresh shotgun pellet
+	if g_pellets[0] != 0 && g_pellet_t > 1.05 {
+		Entity::from_id(g_pellets[0]).set_vel(fwd * 500.0);
+		g_pellet_boosted = true;
+		play_sfx("audio/parry.wav", 0.95);
+		mochi_trigger_hitstop(0.05);
+		flash_light(player, 1.0, 0.75, 0.1, 28.0, 0.1);
+		add_style(140.0);
+		g_feed_kind = 3; g_feed_timer = 1.6; g_parry_flash = 0.25;
+		ret;
+	}
+
+	// 2) Parry enemy orb or punch enemy
+	var hit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+	if mochi_sweep_sphere(player_pos.&, 0.9, fwd.&, 3.4, 0xFFFFFFFF, player.id, hit.&mut) {
+		let other = Entity::from_id(hit.entity);
+		if other.has_tag("enemy") {
+			damage_enemy(other, 35.0, hit.point, fwd, 20.0, player, player_pos);
+			play_sfx("audio/parry.wav", 0.85);
+			mochi_trigger_hitstop(0.055);
+			flash_light(player, 1.0, 0.95, 0.35, 25.0, 0.1);
+			add_style(120.0);
+			g_feed_kind = 2; g_feed_timer = 1.6; g_parry_flash = 0.25;
+			g_stamina = 3.0;
+			g_hp = 100.0;
+			g_hard_damage = 0.0;
+		} ef other.has_tag("enemy_orb") {
+			// Reflect enemy orb at 60 m/s (+PARRY!)
+			other.set_vel(fwd * 60.0);
+			play_sfx("audio/parry.wav", 1.0);
+			mochi_trigger_hitstop(0.065);
+			flash_light(player, 1.0, 0.95, 0.25, 32.0, 0.12);
+			g_stamina = 3.0;
+			g_hp = 100.0;
+			g_hard_damage = 0.0;
+			add_style(180.0);
+			g_feed_kind = 2; g_feed_timer = 1.8; g_parry_flash = 0.3;
+		}
+	}
+}
+
+
+// Lifecycle: on_start / on_fixed_update / on_update / on_collision
+
+![C, export]
+pub fun on_start(entity: u64) {
+	mochi_set_cursor_captured(true);
+	let me = Entity::from_id(entity);
+	me.set_tag("player");
+	me.set_fov(90.0);
+
+	g_revolver = Entity::find("WeaponRevolver").id;
+	g_shotgun = Entity::find("WeaponShotgun").id;
+	g_smg = Entity::find("WeaponSMG").id;
+	g_arm = Entity::find("WeaponArm").id;
+	g_jump_pad = Entity::find("JumpPadCenter").id;
+
+	g_tpl_bullet = Entity::find("TemplateBullet").id;
+	g_tpl_nail = Entity::find("TemplateNail").id;
+	g_tpl_coin = Entity::find("TemplateCoin").id;
+	g_tpl_pellet = Entity::find("TemplatePellet").id;
+	g_tpl_core = Entity::find("TemplateCore").id;
+
+	switch_weapon(0);
+}
+
+![C, export]
+pub fun on_collision(entity: u64, other_id: u64) {
+	if g_iframes > 0.0 { ret; }
+	let other = Entity::from_id(other_id);
+	if other.has_tag("enemy_orb") {
+		let me = Entity::from_id(entity);
+		g_hp = (g_hp - 15.0).clamp(0.0, 100.0);
+		g_hard_damage = (g_hard_damage + 10.0).clamp(0.0, 80.0);
+		g_iframes = 0.4;
+		g_hurt_flash = 0.35;
+		flash_light(me, 1.0, 0.08, 0.08, 22.0, 0.12);
+		other.despawn();
+	}
+}
+
+![C, export]
+pub fun on_fixed_update(entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+
+	// Timers & Regeneration
+	g_stamina = (g_stamina + dt * 0.85).clamp(0.0, 3.0);
+	g_coins_avail = (g_coins_avail + dt * 0.32).clamp(0.0, 4.0);
+	if g_iframes > 0.0 { g_iframes -= dt; }
+	if g_coyote_timer > 0.0 { g_coyote_timer -= dt; }
+	if g_jump_buffer > 0.0 { g_jump_buffer -= dt; }
+	if g_slam_storage_timer > 0.0 { g_slam_storage_timer -= dt; }
+
+	g_style_points = (g_style_points - dt * 18.0).clamp(0.0, 1500.0);
+	var hd_rate = 4.0;
+	if g_style_points > 600.0 { hd_rate = 14.0; }
+	g_hard_damage = (g_hard_damage - dt * hd_rate).clamp(0.0, 80.0);
+
+	// Expire active bullets & coins
+	var s: usize = 0;
+	while s < 4 {
+		if g_buls[s] != 0 {
+			g_bul_t[s] -= dt;
+			if g_bul_t[s] <= 0.0 {
+				Entity::from_id(g_buls[s]).despawn();
+				g_buls[s] = 0;
+			}
+		}
+		if g_coins[s] != 0 {
+			g_coin_t[s] -= dt;
+			if g_coin_t[s] <= 0.0 {
+				Entity::from_id(g_coins[s]).despawn();
+				g_coins[s] = 0;
+			}
+		}
+		s += 1;
+	}
+	if g_core_ent != 0 {
+		g_core_timer -= dt;
+		if g_core_timer <= 0.0 {
+			Entity::from_id(g_core_ent).despawn();
+			g_core_ent = 0;
+		}
+	}
+	var ns: usize = 0;
+	while ns < 12 {
+		if g_nails[ns] != 0 {
+			g_nail_t[ns] -= dt;
+			if g_nail_t[ns] <= 0.0 {
+				Entity::from_id(g_nails[ns]).despawn();
+				g_nails[ns] = 0;
+			}
+		}
+		ns += 1;
+	}
+	if g_pellet_t > 0.0 {
+		g_pellet_t -= dt;
+		if g_pellet_t <= 0.0 {
+			var p: usize = 0;
+			while p < 8 {
+				if g_pellets[p] != 0 {
+					Entity::from_id(g_pellets[p]).despawn();
+					g_pellets[p] = 0;
+				}
+				p += 1;
+			}
+			g_pellet_boosted = false;
+		}
+	}
+
+	var pos = me.pos();
+	update_projectiles(me, pos, dt);
+
+	// Horizontal camera basis
+	let cam_fwd = me.forward();
+	let cam_right = me.right();
+	var fx = cam_fwd.x; var fz = cam_fwd.z;
+	let flen = (fx * fx + fz * fz).sqrt();
+	if flen > 0.0001 { fx /= flen; fz /= flen; } else { fx = 0.0; fz = -1.0; }
+	var rx = cam_right.x; var rz = cam_right.z;
+	let rlen = (rx * rx + rz * rz).sqrt();
+	if rlen > 0.0001 { rx /= rlen; rz /= rlen; } else { rx = 1.0; rz = 0.0; }
+
+	// WASD wish direction
+	var wish_x: f32 = 0.0;
+	var wish_z: f32 = 0.0;
+	if mochi_is_key_down(87) { wish_x += fx; wish_z += fz; }
+	if mochi_is_key_down(83) { wish_x -= fx; wish_z -= fz; }
+	if mochi_is_key_down(68) { wish_x += rx; wish_z += rz; }
+	if mochi_is_key_down(65) { wish_x -= rx; wish_z -= rz; }
+	let wlen = (wish_x * wish_x + wish_z * wish_z).sqrt();
+	if wlen > 0.0001 { wish_x /= wlen; wish_z /= wlen; }
+
+	var vx = g_vel_x;
+	var vy = g_vel_y;
+	var vz = g_vel_z;
+	let grounded = g_grounded;
+
+	// Slide / Slam
+	let crouch_held = mochi_is_key_down(17) || mochi_is_key_down(67);
+	if crouch_held && grounded {
+		if !g_sliding {
+			g_sliding = true;
+			if wlen > 0.1 { g_slide_dir_x = wish_x; g_slide_dir_z = wish_z; }
+			else { g_slide_dir_x = fx; g_slide_dir_z = fz; }
+		}
+	} else {
+		g_sliding = false;
+	}
+	if crouch_held && !grounded && !g_slamming && g_dash_timer <= 0.0 {
+		g_slamming = true;
+		vy = -36.0;
+		vx *= 0.25;
+		vz *= 0.25;
+	}
+
+	// Horizontal Velocity
+	if g_dash_timer > 0.0 {
+		g_dash_timer -= dt;
+		vx = g_dash_dir_x * 28.0;
+		vz = g_dash_dir_z * 28.0;
+		vy = 0.0;
+	} ef g_sliding {
+		let sdx = g_slide_dir_x + wish_x * 0.04;
+		let sdz = g_slide_dir_z + wish_z * 0.04;
+		let slen = (sdx * sdx + sdz * sdz).sqrt();
+		if slen > 0.001 { g_slide_dir_x = sdx / slen; g_slide_dir_z = sdz / slen; }
+		vx = g_slide_dir_x * 20.5;
+		vz = g_slide_dir_z * 20.5;
+	} ef grounded {
+		vx = wish_x * 12.5;
+		vz = wish_z * 12.5;
+	} else {
+		let cur_proj = vx * wish_x + vz * wish_z;
+		let add_speed = 13.5 - cur_proj;
+		if add_speed > 0.0 && wlen > 0.01 {
+			let accel_speed = (42.0 * dt).min(add_speed);
+			vx += wish_x * accel_speed;
+			vz += wish_z * accel_speed;
+		}
+	}
+
+	// Gravity
+	if g_dash_timer <= 0.0 {
+		if g_slamming { vy = -36.0; }
+		else { vy = (vy - 26.0 * dt).max(-45.0); }
+	}
+
+	// Jump + Slam Storage + Wall Jump
+	if g_jump_buffer > 0.0 {
+		if g_coyote_timer > 0.0 {
+			var jump_vel = 11.2;
+			if g_slam_storage_timer > 0.0 {
+				jump_vel = 24.0;
+				g_slam_storage_timer = 0.0;
+			}
+			vy = jump_vel;
+			if g_dash_timer > 0.0 {
+				g_dash_timer = 0.0;
+				vx = g_dash_dir_x * 19.0;
+				vz = g_dash_dir_z * 19.0;
+			}
+			g_grounded = false;
+			g_coyote_timer = 0.0;
+			g_jump_buffer = 0.0;
+			play_sfx("audio/jump_a.ogg", 0.55);
+		} ef g_wall_jumps < 3 {
+			var wh = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+			var found_wall = false;
+			var wn = Vec3::zero();
+			let dirs: [Vec3; 4] = [
+				Vec3{ x: 1.0, y: 0.0, z: 0.0 },
+				Vec3{ x: -1.0, y: 0.0, z: 0.0 },
+				Vec3{ x: 0.0, y: 0.0, z: 1.0 },
+				Vec3{ x: 0.0, y: 0.0, z: -1.0 },
+			];
+			var di: usize = 0;
+			while di < 4 && !found_wall {
+				if mochi_sweep_capsule(pos.&, 0.4, 1.0, dirs[di].&, 0.45, 0xFFFFFFFF, entity, wh.&mut) {
+					found_wall = true;
+					wn = wh.normal;
+				}
+				di += 1;
+			}
+			if found_wall {
+				if g_slamming {
+					g_slam_storage_timer = 0.65;
+					g_slamming = false;
+				}
+				vy = 11.8;
+				vx = wn.x * 13.5 + wish_x * 4.0;
+				vz = wn.z * 13.5 + wish_z * 4.0;
+				g_wall_jumps += 1;
+				g_jump_buffer = 0.0;
+			}
+		}
+	}
+
+	// Collide-and-Slide Horizontal Sweep
+	let cap_r: f32 = 0.4;
+	let cap_h: f32 = 1.0;
+	let skin: f32 = 0.02;
+
+	var rem_dx = vx * dt;
+	var rem_dz = vz * dt;
+	var pass: i32 = 0;
+	while pass < 2 {
+		let dist = (rem_dx * rem_dx + rem_dz * rem_dz).sqrt();
+		if dist < 0.0001 { break; }
+		let dir = Vec3{ x: rem_dx / dist, y: 0.0, z: rem_dz / dist };
+		let h_origin = Vec3{ x: pos.x, y: pos.y + 0.08, z: pos.z };
+		var hit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+		if mochi_sweep_capsule(h_origin.&, cap_r, 0.84, dir.&, dist + skin, 0xFFFFFFFF, entity, hit.&mut) {
+			if hit.normal.y > 0.7 {
+				pos.x += rem_dx;
+				pos.z += rem_dz;
+				break;
+			}
+			if hit.distance < 0.002 {
+				pos.x += hit.normal.x * 0.025;
+				pos.z += hit.normal.z * 0.025;
+			}
+			let move_d = (hit.distance - skin).max(0.0);
+			pos.x += dir.x * move_d;
+			pos.z += dir.z * move_d;
+
+			var nx = hit.normal.x; var nz = hit.normal.z;
+			let nlen = (nx * nx + nz * nz).sqrt();
+			if nlen > 0.001 { nx /= nlen; nz /= nlen; }
+			let left_d = dist - move_d;
+			rem_dx = dir.x * left_d;
+			rem_dz = dir.z * left_d;
+			let dot = rem_dx * nx + rem_dz * nz;
+			rem_dx -= nx * dot;
+			rem_dz -= nz * dot;
+			let vdot = vx * nx + vz * nz;
+			if vdot < 0.0 { vx -= nx * vdot; vz -= nz * vdot; }
+		} else {
+			pos.x += rem_dx;
+			pos.z += rem_dz;
+			break;
+		}
+		pass += 1;
+	}
+
+	// Vertical Ground Probe & Ceiling Sweep
+	let dy = vy * dt;
+	var new_grounded = false;
+	if dy <= 0.0 {
+		let down = Vec3{ x: 0.0, y: -1.0, z: 0.0 };
+		let player_half_h: f32 = 0.90;
+		let probe_half_h: f32 = 0.79;
+		let probe_lift: f32 = 0.25;
+		let feet_offset = player_half_h - probe_half_h + probe_lift;
+		let probe_origin = Vec3{ x: pos.x, y: pos.y + probe_lift, z: pos.z };
+		let check_dist = feet_offset + (-dy) + 0.08;
+
+		var ghit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+		var hit_ground = false;
+		var target_y = pos.y;
+		var ground_ent: u64 = 0;
+
+		if mochi_sweep_capsule(probe_origin.&, 0.34, 0.90, down.&, check_dist, 0xFFFFFFFF, entity, ghit.&mut) && ghit.normal.y > 0.55 {
+			hit_ground = true;
+			target_y = (probe_origin.y - probe_half_h - ghit.distance) + player_half_h + skin;
+			ground_ent = ghit.entity;
+		} else {
+			let ray_origin = Vec3{ x: pos.x, y: pos.y + 0.2, z: pos.z };
+			if mochi_raycast_ignore(ray_origin.&, down.&, 0.2 + player_half_h + (-dy) + 0.08, 0xFFFFFFFF, entity, ghit.&mut) && ghit.normal.y > 0.55 {
+				hit_ground = true;
+				target_y = ghit.point.y + player_half_h + skin;
+				ground_ent = ghit.entity;
+			}
+		}
+
+		if hit_ground {
+			pos.y = target_y;
+			vy = 0.0;
+			new_grounded = true;
+			g_coyote_timer = 0.12;
+			g_wall_jumps = 0;
+
+			if g_jump_pad != 0 && ground_ent == g_jump_pad {
+				vy = 23.0;
+				new_grounded = false;
+				flash_light(me, 0.1, 0.9, 1.0, 18.0, 0.1);
+			}
+			if g_slamming {
+				g_slamming = false;
+				g_slam_storage_timer = 0.22;
+				play_sfx("audio/explosion.wav", 0.75);
+				flash_light(me, 1.0, 0.65, 0.2, 24.0, 0.12);
+				explode_aoe(pos, 8.5, 25.0, 16.0, me, pos);
+				add_style(90.0);
+				g_feed_kind = 5; g_feed_timer = 1.4;
+			} ef !g_grounded {
+				play_sfx("audio/land.ogg", 0.45);
+			}
+		} else {
+			pos.y += dy;
+		}
+	} else {
+		let up_dir = Vec3{ x: 0.0, y: 1.0, z: 0.0 };
+		var chit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+		if mochi_sweep_capsule(pos.&, cap_r, cap_h, up_dir.&, dy + skin, 0xFFFFFFFF, entity, chit.&mut) {
+			pos.y += (chit.distance - skin).max(0.0);
+			vy = 0.0;
+		} else {
+			pos.y += dy;
+		}
+	}
+
+	// Void Bounce (Neon Grid arena: falling off launches you back up onto the arena!)
+	if pos.y < -18.0 {
+		pos = Vec3{ x: 0.0, y: 12.0, z: 0.0 };
+		vx = 0.0; vy = 14.0; vz = 0.0;
+		g_hp = (g_hp - 15.0).clamp(1.0, 100.0);
+		play_sfx("audio/dash.wav", 0.9);
+		flash_light(me, 1.0, 0.15, 0.5, 24.0, 0.15);
+	}
+
+	g_grounded = new_grounded;
+	g_vel_x = vx; g_vel_y = vy; g_vel_z = vz;
+	me.set_body_pos(pos);
+}
+
+![C, export]
+pub fun on_update(entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+
+	if mochi_is_key_just_pressed(27) {
+		if mochi_is_cursor_captured() { mochi_set_cursor_captured(false); }
+		else { mochi_quit(); }
+	}
+	if !mochi_is_cursor_captured() && mochi_is_mouse_button_just_pressed(0) {
+		mochi_set_cursor_captured(true);
+		ret;
+	}
+	if mochi_is_key_just_pressed(9) { mochi_toggle_cursor_capture(); }
+
+	if mochi_is_cursor_captured() {
+		var dx = 0.0; var dy = 0.0;
+		mochi_get_mouse_delta(dx.&mut, dy.&mut);
+		if dx != 0.0 || dy != 0.0 {
+			mochi_camera_look(entity, -dy * 0.0022, -dx * 0.0022);
+		}
+	}
+
+	if mochi_is_key_just_pressed(32) { g_jump_buffer = 0.14; }
+
+	if mochi_is_key_just_pressed(16) && g_stamina >= 1.0 && g_dash_timer <= 0.0 {
+		let cam_fwd = me.forward();
+		let cam_right = me.right();
+		var fx = cam_fwd.x; var fz = cam_fwd.z;
+		let fl = (fx * fx + fz * fz).sqrt();
+		if fl > 0.001 { fx /= fl; fz /= fl; }
+		var rx = cam_right.x; var rz = cam_right.z;
+		let rl = (rx * rx + rz * rz).sqrt();
+		if rl > 0.001 { rx /= rl; rz /= rl; }
+
+		var dx = 0.0; var dz = 0.0;
+		if mochi_is_key_down(87) { dx += fx; dz += fz; }
+		if mochi_is_key_down(83) { dx -= fx; dz -= fz; }
+		if mochi_is_key_down(68) { dx += rx; dz += rz; }
+		if mochi_is_key_down(65) { dx -= rx; dz -= rz; }
+		let dl = (dx * dx + dz * dz).sqrt();
+		if dl > 0.001 { dx /= dl; dz /= dl; } else { dx = fx; dz = fz; }
+
+		g_stamina -= 1.0;
+		g_dash_dir_x = dx; g_dash_dir_z = dz;
+		g_dash_timer = 0.16;
+		g_iframes = 0.22;
+		g_slamming = false;
+		play_sfx("audio/dash.wav", 0.75);
+	}
+
+	if mochi_is_key_just_pressed(49) { switch_weapon(0); }
+	if mochi_is_key_just_pressed(50) { switch_weapon(1); }
+	if mochi_is_key_just_pressed(51) { switch_weapon(2); }
+	if mochi_is_key_just_pressed(81) || mochi_get_mouse_wheel() != 0.0 {
+		switch_weapon((g_weapon + 1) % 3);
+	}
+
+	if g_fire_cd > 0.0 { g_fire_cd -= dt; }
+	if g_parry_cd > 0.0 { g_parry_cd -= dt; }
+	if g_feed_timer > 0.0 { g_feed_timer -= dt; }
+	if g_hurt_flash > 0.0 { g_hurt_flash = (g_hurt_flash - dt * 1.4).max(0.0); }
+	if g_parry_flash > 0.0 { g_parry_flash = (g_parry_flash - dt * 1.6).max(0.0); }
+	g_recoil = (g_recoil - dt * 6.5).clamp(0.0, 2.0);
+
+	if g_flash_timer > 0.0 {
+		g_flash_timer -= dt;
+		if g_flash_timer <= 0.0 { mochi_set_point_light_intensity(entity, 0.0); }
+	}
+
+	Entity::from_id(g_revolver).set_pos(Vec3{ x: 0.34, y: -0.28 + g_recoil * 0.04, z: -0.62 + g_recoil * 0.10 });
+	Entity::from_id(g_shotgun).set_pos(Vec3{ x: 0.36, y: -0.30 + g_recoil * 0.05, z: -0.68 + g_recoil * 0.12 });
+	Entity::from_id(g_smg).set_pos(Vec3{ x: 0.34, y: -0.29 + g_recoil * 0.03, z: -0.66 + g_recoil * 0.08 });
+	if g_arm_anim > 0.0 {
+		g_arm_anim -= dt;
+		let t = (g_arm_anim / 0.22).clamp(0.0, 1.0);
+		let arm = Entity::from_id(g_arm);
+		arm.set_pos(Vec3{ x: -0.34 + t * 0.24, y: -0.34 + t * 0.16, z: -0.35 - t * 0.55 });
+		if g_arm_anim <= 0.0 { arm.set_visible(false); }
+	}
+
+	var target_fov = 90.0;
+	if g_dash_timer > 0.0 { target_fov = 112.0; }
+	ef g_sliding { target_fov = 105.0; }
+	else {
+		let spd = (g_vel_x * g_vel_x + g_vel_z * g_vel_z).sqrt();
+		if spd > 13.0 { target_fov = (90.0 + (spd - 13.0) * 1.1).clamp(90.0, 110.0); }
+	}
+	g_fov = g_fov + (target_fov - g_fov) * (dt * 12.0).clamp(0.0, 1.0);
+	me.set_fov(g_fov);
+
+	if mochi_is_cursor_captured() {
+		let pos = me.pos();
+		let fwd = me.forward();
+		let right = me.right();
+		let up = me.up();
+
+		if g_weapon == 2 {
+			// Full-Auto SMG: HOLD LMB to spray!
+			if mochi_is_mouse_button_down(0) && g_fire_cd <= 0.0 {
+				fire_smg(me, pos, fwd, right, up);
+			}
+			if mochi_is_mouse_button_just_pressed(1) && g_fire_cd <= 0.0 {
+				fire_smg_overheat(me, pos, fwd, right, up);
+			}
+		} else {
+			if mochi_is_mouse_button_just_pressed(0) && g_fire_cd <= 0.0 {
+				if g_weapon == 0 { fire_revolver(me, pos, fwd, right, up); }
+				else { fire_shotgun(me, pos, fwd, right, up); }
+			}
+			if mochi_is_mouse_button_just_pressed(1) {
+				if g_weapon == 0 { toss_coin(pos, fwd); }
+				ef g_fire_cd <= 0.0 { fire_core_eject(pos, fwd); }
+			}
+		}
+		if mochi_is_key_just_pressed(70) && g_parry_cd <= 0.0 {
+			perform_parry(me, pos, fwd);
+		}
+	}
+
+	draw_hud();
+}
+
+
+// Arcade FPS 2D HUD (Crosshair, Vitals, Stamina, Coins, Style Meter)
+
+fun draw_hud() {
+	let sw = hud_w();
+	let sh = hud_h();
+	let cx = sw * 0.5;
+	let cy = sh * 0.5;
+
+	// 1) Screen Flashes (Hurt / Parry)
+	if g_hurt_flash > 0.01 {
+		hud_rect(0.0, 0.0, sw, sh, 0.9, 0.05, 0.05, g_hurt_flash * 0.55);
+	}
+	if g_parry_flash > 0.01 {
+		hud_rect(0.0, 0.0, sw, sh, 1.0, 0.92, 0.35, g_parry_flash * 0.32);
+	}
+
+	// 2) Dynamic Crosshair
+	let gap = 6.0 + g_recoil * 9.0;
+	let arm = 9.0;
+	let thick = 2.0;
+	var cr = 0.0; var cg = 0.96; var cb = 1.0;
+	if g_weapon == 1 { cr = 1.0; cg = 0.55; cb = 0.12; }
+	ef g_weapon == 2 { cr = 1.0; cg = 0.92; cb = 0.22; }
+
+	// Dark backing + bright crosshair arms
+	hud_rect(cx - gap - arm - 1.0, cy - thick * 0.5 - 1.0, arm + 2.0, thick + 2.0, 0.0, 0.0, 0.0, 0.75);
+	hud_rect(cx + gap - 1.0, cy - thick * 0.5 - 1.0, arm + 2.0, thick + 2.0, 0.0, 0.0, 0.0, 0.75);
+	hud_rect(cx - thick * 0.5 - 1.0, cy - gap - arm - 1.0, thick + 2.0, arm + 2.0, 0.0, 0.0, 0.0, 0.75);
+	hud_rect(cx - thick * 0.5 - 1.0, cy + gap - 1.0, thick + 2.0, arm + 2.0, 0.0, 0.0, 0.0, 0.75);
+
+	hud_rect(cx - gap - arm, cy - thick * 0.5, arm, thick, cr, cg, cb, 0.95);
+	hud_rect(cx + gap, cy - thick * 0.5, arm, thick, cr, cg, cb, 0.95);
+	hud_rect(cx - thick * 0.5, cy - gap - arm, thick, arm, cr, cg, cb, 0.95);
+	hud_rect(cx - thick * 0.5, cy + gap, thick, arm, cr, cg, cb, 0.95);
+	hud_rect(cx - 1.5, cy - 1.5, 3.0, 3.0, 1.0, 1.0, 1.0, 0.95);
+
+	// 3) Bottom-Left Panel: HP + Hard Damage + 3 Stamina Bars + 4 Coins + Weapons
+	let px: f32 = 22.0;
+	let pw: f32 = 304.0;
+	let ph: f32 = 128.0;
+	let py = sh - ph - 22.0;
+
+	hud_rect(px, py, pw, ph, 0.04, 0.04, 0.07, 0.78);
+	hud_outline(px, py, pw, ph, 2.0, 0.18, 0.22, 0.30, 0.9);
+
+	// HP Bar (with Hard Damage overlay from the right)
+	let bar_x = px + 14.0;
+	let bar_w = pw - 28.0;
+	let hp_y = py + 14.0;
+	let hp_h: f32 = 24.0;
+	hud_rect(bar_x, hp_y, bar_w, hp_h, 0.12, 0.04, 0.05, 0.9);
+	let hp_frac = (g_hp / 100.0).clamp(0.0, 1.0);
+	hud_rect(bar_x, hp_y, bar_w * hp_frac, hp_h, 0.95, 0.12, 0.18, 0.96);
+	if g_hard_damage > 0.5 {
+		let hd_w = bar_w * (g_hard_damage / 100.0).clamp(0.0, 1.0);
+		hud_rect(bar_x + bar_w - hd_w, hp_y, hd_w, hp_h, 0.32, 0.26, 0.28, 0.92);
+	}
+	hud_outline(bar_x, hp_y, bar_w, hp_h, 1.5, 0.95, 0.35, 0.4, 0.8);
+	hud_label_int(bar_x + 8.0, hp_y + 5.0, 1.8, 1.0, 1.0, 1.0, 1.0, "HP ", g_hp as i32);
+
+	// 3 Stamina Segments
+	let st_y = hp_y + 32.0;
+	let st_h: f32 = 14.0;
+	let seg_gap: f32 = 6.0;
+	let seg_w = (bar_w - seg_gap * 2.0) / 3.0;
+	var si: i32 = 0;
+	while si < 3 {
+		let sx = bar_x + (si as f32) * (seg_w + seg_gap);
+		hud_rect(sx, st_y, seg_w, st_h, 0.05, 0.12, 0.16, 0.9);
+		let fill = (g_stamina - (si as f32)).clamp(0.0, 1.0);
+		if fill > 0.01 {
+			var sr = 0.0; var sg = 0.92; var sb = 1.0;
+			if fill < 0.99 { sr = 0.0; sg = 0.52; sb = 0.72; }
+			hud_rect(sx, st_y, seg_w * fill, st_h, sr, sg, sb, 0.96);
+		}
+		hud_outline(sx, st_y, seg_w, st_h, 1.0, 0.2, 0.75, 0.9, 0.7);
+		si += 1;
+	}
+
+	// 4 Marksman Coin Pips
+	let cn_y = st_y + 22.0;
+	let cn_h: f32 = 10.0;
+	let cn_gap: f32 = 5.0;
+	let cn_w = (bar_w - cn_gap * 3.0) / 4.0;
+	var ci: i32 = 0;
+	while ci < 4 {
+		let cx_pip = bar_x + (ci as f32) * (cn_w + cn_gap);
+		hud_rect(cx_pip, cn_y, cn_w, cn_h, 0.12, 0.10, 0.04, 0.9);
+		let cfill = (g_coins_avail - (ci as f32)).clamp(0.0, 1.0);
+		if cfill > 0.01 {
+			var kr = 1.0; var kg = 0.85; var kb = 0.12;
+			if cfill < 0.99 { kr = 0.65; kg = 0.52; kb = 0.12; }
+			hud_rect(cx_pip, cn_y, cn_w * cfill, cn_h, kr, kg, kb, 0.96);
+		}
+		ci += 1;
+	}
+
+	// Weapon Selector Strip
+	let wp_y = cn_y + 20.0;
+	if g_weapon == 0 {
+		hud_rect(bar_x, wp_y - 3.0, 86.0, 20.0, 0.0, 0.85, 1.0, 0.25);
+		hud_text_shadow(bar_x + 4.0, wp_y, 1.5, 0.0, 0.96, 1.0, 1.0, "1:REV");
+	} else {
+		hud_text_shadow(bar_x + 4.0, wp_y, 1.5, 0.55, 0.58, 0.64, 0.9, "1:REV");
+	}
+	if g_weapon == 1 {
+		hud_rect(bar_x + 92.0, wp_y - 3.0, 92.0, 20.0, 1.0, 0.52, 0.12, 0.25);
+		hud_text_shadow(bar_x + 96.0, wp_y, 1.5, 1.0, 0.62, 0.15, 1.0, "2:SHOT");
+	} else {
+		hud_text_shadow(bar_x + 96.0, wp_y, 1.5, 0.55, 0.58, 0.64, 0.9, "2:SHOT");
+	}
+	if g_weapon == 2 {
+		hud_rect(bar_x + 190.0, wp_y - 3.0, 86.0, 20.0, 1.0, 0.90, 0.20, 0.25);
+		hud_text_shadow(bar_x + 194.0, wp_y, 1.5, 1.0, 0.92, 0.25, 1.0, "3:SMG");
+	} else {
+		hud_text_shadow(bar_x + 194.0, wp_y, 1.5, 0.55, 0.58, 0.64, 0.9, "3:SMG");
+	}
+
+	// 4) Top-Right Overdrive Style Meter
+	if g_style_points > 5.0 || g_feed_timer > 0.0 {
+		let sm_w: f32 = 250.0;
+		let sm_h: f32 = 86.0;
+		let sm_x = sw - sm_w - 22.0;
+		let sm_y: f32 = 20.0;
+
+		var rr = 0.2; var rg = 0.65; var rb = 1.0;
+		var tier_min: f32 = 0.0;
+		var tier_max: f32 = 150.0;
+
+		if g_style_points >= 1100.0 {
+			rr = 1.0; rg = 0.88; rb = 0.15; tier_min = 1100.0; tier_max = 1500.0;
+		} ef g_style_points >= 850.0 {
+			rr = 1.0; rg = 0.18; rb = 0.25; tier_min = 850.0; tier_max = 1100.0;
+		} ef g_style_points >= 650.0 {
+			rr = 1.0; rg = 0.35; rb = 0.15; tier_min = 650.0; tier_max = 850.0;
+		} ef g_style_points >= 480.0 {
+			rr = 1.0; rg = 0.55; rb = 0.12; tier_min = 480.0; tier_max = 650.0;
+		} ef g_style_points >= 320.0 {
+			rr = 1.0; rg = 0.78; rb = 0.15; tier_min = 320.0; tier_max = 480.0;
+		} ef g_style_points >= 150.0 {
+			rr = 0.25; rg = 0.95; rb = 0.45; tier_min = 150.0; tier_max = 320.0;
+		}
+
+		hud_rect(sm_x, sm_y, sm_w, sm_h, 0.04, 0.04, 0.07, 0.78);
+		hud_outline(sm_x, sm_y, sm_w, sm_h, 2.0, rr, rg, rb, 0.92);
+
+		if g_style_points >= 1100.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "OVERDRIVE");
+		} ef g_style_points >= 850.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "SSS");
+			hud_text_shadow(sm_x + 92.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "SUPERNOVA");
+		} ef g_style_points >= 650.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "SS");
+			hud_text_shadow(sm_x + 70.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "SURGE");
+		} ef g_style_points >= 480.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "S");
+			hud_text_shadow(sm_x + 48.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "SUPREME");
+		} ef g_style_points >= 320.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "A");
+			hud_text_shadow(sm_x + 48.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "APEX");
+		} ef g_style_points >= 150.0 {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "B");
+			hud_text_shadow(sm_x + 48.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "BRUTAL");
+		} else {
+			hud_text_shadow(sm_x + 14.0, sm_y + 12.0, 2.8, rr, rg, rb, 1.0, "D");
+			hud_text_shadow(sm_x + 48.0, sm_y + 18.0, 1.6, 1.0, 1.0, 1.0, 0.9, "DISRUPT");
+		}
+
+		// Style Progress Bar
+		let sbar_x = sm_x + 14.0;
+		let sbar_y = sm_y + 46.0;
+		let sbar_w = sm_w - 28.0;
+		let sfrac = ((g_style_points - tier_min) / (tier_max - tier_min)).clamp(0.0, 1.0);
+		hud_rect(sbar_x, sbar_y, sbar_w, 10.0, 0.12, 0.12, 0.16, 0.9);
+		hud_rect(sbar_x, sbar_y, sbar_w * sfrac, 10.0, rr, rg, rb, 0.96);
+
+		// Weapon Freshness
+		var fresh = g_revolver_fresh;
+		if g_weapon == 1 { fresh = g_shotgun_fresh; }
+		ef g_weapon == 2 { fresh = g_smg_fresh; }
+		if fresh >= 1.2 {
+			hud_text_shadow(sbar_x, sbar_y + 16.0, 1.5, 0.25, 1.0, 0.6, 1.0, "FRESH 1.5X");
+		} ef fresh >= 0.85 {
+			hud_text_shadow(sbar_x, sbar_y + 16.0, 1.5, 1.0, 0.85, 0.25, 1.0, "USED 1.0X");
+		} else {
+			hud_text_shadow(sbar_x, sbar_y + 16.0, 1.5, 0.85, 0.35, 0.35, 1.0, "DULL 0.5X");
+		}
+
+		// Live Style Bonus Feed
+		if g_feed_timer > 0.0 {
+			let fy = sm_y + sm_h + 10.0;
+			if g_feed_kind == 1 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 1.0, 0.9, 0.18, 1.0, "+RICOSHOT");
+			} ef g_feed_kind == 2 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 0.0, 1.0, 0.85, 1.0, "+PARRY");
+			} ef g_feed_kind == 3 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 1.0, 0.58, 0.12, 1.0, "+PROJ BOOST");
+			} ef g_feed_kind == 4 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 1.0, 0.22, 0.18, 1.0, "+NUCLEAR");
+			} ef g_feed_kind == 5 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 1.0, 0.72, 0.22, 1.0, "+SLAM");
+			} ef g_feed_kind == 6 {
+				hud_text_shadow(sm_x + 10.0, fy, 2.0, 1.0, 0.28, 0.35, 1.0, "+KILL");
+			}
+		}
+	}
+
+	// 5) Pause / Cursor Unlocked Hint
+	if !mochi_is_cursor_captured() {
+		hud_rect(cx - 190.0, cy + 36.0, 380.0, 38.0, 0.04, 0.04, 0.08, 0.82);
+		hud_outline(cx - 190.0, cy + 36.0, 380.0, 38.0, 2.0, 1.0, 0.88, 0.2, 0.9);
+		hud_text_shadow(cx - 166.0, cy + 48.0, 1.8, 1.0, 0.92, 0.3, 1.0, "CLICK TO LOCK CURSOR");
+	}
+}

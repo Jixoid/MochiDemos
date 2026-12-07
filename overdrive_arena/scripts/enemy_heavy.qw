@@ -1,0 +1,75 @@
+use mochi::*;
+
+
+// Enemy Archetype 3: Floating Heavy (hovering ranged unit)
+
+var g_player: u64 = 0;
+var g_tpl_orb: u64 = 0;
+var g_orb_0: u64 = 0;
+var g_fire_timer: f32 = 2.0;
+
+![C, export]
+pub fun on_start(entity: u64) {
+	let me = Entity::from_id(entity);
+	me.set_tag("enemy");
+	me.set_f32("hp", 140.0);
+	me.set_f32("max_hp", 140.0);
+	g_player = Entity::find("MainCamera").id;
+	g_tpl_orb = Entity::find("TemplateEnemyOrb").id;
+}
+
+![C, export]
+pub fun on_fixed_update(entity: u64, dt: f32) {
+	if g_player == 0 { ret; }
+	let me = Entity::from_id(entity);
+	let player = Entity::from_id(g_player);
+	var pos = me.pos();
+
+	if pos.y < -40.0 { ret; }
+
+	if pos.y < -15.0 {
+		if me.get_f32("no_respawn", 0.0) > 0.5 { ret; }
+		let t = mochi_get_time();
+		let phase = t - (t as i32 as f32);
+		if phase < dt * 2.0 && ((t as i32) % 6) == 0 {
+			me.set_body_pos(Vec3{ x: 0.0, y: 6.5, z: -16.0 });
+			me.set_f32("hp", me.get_f32("max_hp", 140.0));
+		}
+		ret;
+	}
+
+	let ppos = player.pos();
+	me.look_at_xz(ppos);
+	me.play_anim("Walk", true, 0.9);
+	let to_player = ppos - pos;
+	let dist_xz = (to_player.x * to_player.x + to_player.z * to_player.z).sqrt();
+
+	if dist_xz > 13.5 {
+		pos.x += (to_player.x / dist_xz) * 2.5 * dt;
+		pos.z += (to_player.z / dist_xz) * 2.5 * dt;
+	} ef dist_xz < 9.0 && dist_xz > 0.1 {
+		pos.x -= (to_player.x / dist_xz) * 2.0 * dt;
+		pos.z -= (to_player.z / dist_xz) * 2.0 * dt;
+	}
+
+	let t = mochi_get_time();
+	let frac = (t * 0.5) - ((t * 0.5) as i32 as f32);
+	let bob = 1.0 - (frac * 2.0 - 1.0).abs();
+	pos.y = 6.0 + bob * 1.2;
+	me.set_body_pos(pos);
+
+	g_fire_timer -= dt;
+	if g_fire_timer <= 0.0 && g_tpl_orb != 0 && dist_xz < 45.0 {
+		g_fire_timer = 2.6;
+		if g_orb_0 != 0 { Entity::from_id(g_orb_0).despawn(); }
+		if to_player.len() > 0.5 {
+			let dir = to_player.normalized();
+			let orb = Entity::from_id(g_tpl_orb).clone_at(pos + dir * 1.6);
+			orb.set_vel(dir * 18.0);
+			orb.set_tag("enemy_orb");
+			g_orb_0 = orb.id;
+			let r = unsafe { "audio/enemy_attack.ogg".ptr().^.& };
+			mochi_play_sound_3d(r, 0, pos.&, 0.9);
+		}
+	}
+}

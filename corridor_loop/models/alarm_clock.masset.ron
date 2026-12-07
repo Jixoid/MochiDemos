@@ -1,0 +1,4 @@
+RawAsset(
+	name: "AlarmClock",
+	source: File("models/polyhaven/alarm_clock_01/alarm_clock_01_2k.gltf"),
+)

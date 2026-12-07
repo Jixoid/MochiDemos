@@ -1,0 +1,13 @@
+RawAsset(
+	name: "ShotgunPellet",
+	source: Primitive(Sphere(radius: 0.12, segments: 12, rings: 8)),
+	materials: [
+		RawMaterial(
+			name: "PelletMat",
+			base_color: (1.0, 0.55, 0.1, 1.0),
+			roughness: 0.2,
+			metallic: 0.3,
+			emissive: (3.0, 1.2, 0.1),
+		),
+	],
+)

@@ -1,0 +1,16 @@
+(
+    name: "Corridor Loop",
+    version: "0.1.0",
+    window: (
+        title: "Corridor Loop — Mochi Engine Demo",
+        width: 1280,
+        height: 720,
+        vsync: true,
+    ),
+    scene: (
+        start_scene: "scenes/corridor.mscene.ron",
+    ),
+    rhi: Some("vulkan"),
+    ahi: Some("cpal"),
+    phi: Some("baryon"),
+)

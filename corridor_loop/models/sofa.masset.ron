@@ -1,0 +1,4 @@
+RawAsset(
+	name: "Sofa",
+	source: File("models/polyhaven/Sofa_01/Sofa_01_2k.gltf"),
+)

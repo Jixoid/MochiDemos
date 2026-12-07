@@ -1,0 +1,4 @@
+RawAsset(
+	name: "ClassicConsole",
+	source: File("models/polyhaven/ClassicConsole_01/ClassicConsole_01_2k.gltf"),
+)
